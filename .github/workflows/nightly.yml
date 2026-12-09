@@ -35,7 +35,7 @@ jobs:
           python-version: "3.12"
       - uses: bruin-data/setup-bruin@9d3e8ac1f2fd4c03b83a0da0bccc608861d102ff
         with:
-          version: 0.11.849
+          version: v0.11.849
       - name: Configure MotherDuck and run Bruin
         env:
           FULL_REFRESH: ${{ inputs.full_refresh }}
