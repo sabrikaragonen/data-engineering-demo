@@ -1,0 +1,4 @@
+name: bronze.datascience__match_predictions
+type: duckdb.source
+depends:
+  - meta.ingestion_run_log

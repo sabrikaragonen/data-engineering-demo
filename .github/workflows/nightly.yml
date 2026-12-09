@@ -63,11 +63,11 @@ jobs:
           if [[ "$FULL_REFRESH" == "true" ]]; then
             args+=(--full-refresh)
           fi
-          bruin run "${args[@]}" .
+          bruin run "${args[@]}" pipeline
       - name: Refresh dashboard share
         if: ${{ vars.FOOTBALL_SHARE_DATABASE != '' }}
         env:
           SHARE_DATABASE: ${{ vars.FOOTBALL_SHARE_DATABASE }}
         run: |
           pip install -r requirements.txt
-          python assets/publish/refresh_share.py --source "$FOOTBALL_DATABASE" --target "$SHARE_DATABASE"
+          python pipeline/helpers/publish/refresh_share.py --source "$FOOTBALL_DATABASE" --target "$SHARE_DATABASE"

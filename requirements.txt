@@ -2,3 +2,4 @@ duckdb==1.5.1
 requests>=2.31.0
 python-dotenv>=1.0.0
 groq>=0.11.0
+bruin-sdk==0.5.2

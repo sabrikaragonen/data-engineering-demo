@@ -19,6 +19,6 @@ jobs:
       - name: Build every asset on DuckDB
         run: |
           cp .bruin.yml.example .bruin.yml
-          bruin validate --fast .
-          bruin run --no-validation --workers 1 --only main --var ingest=false .
-          bruin validate .
+          bruin validate --fast pipeline
+          bruin run --no-validation --workers 1 --only main --var ingest=false pipeline
+          bruin validate pipeline

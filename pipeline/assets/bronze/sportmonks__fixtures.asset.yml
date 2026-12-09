@@ -1,0 +1,4 @@
+name: bronze.sportmonks__fixtures
+type: duckdb.source
+depends:
+  - meta.ingestion_run_log

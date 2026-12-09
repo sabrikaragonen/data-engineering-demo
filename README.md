@@ -1,6 +1,6 @@
 # Football analytics with Bruin
 
-One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The ingestion asset and its provider modules live in `assets/bronze/`. The Evidence projects in `dashboards/` consume the gold tables.
+One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The pipeline is in `pipeline/`. Its `assets/` directory follows the warehouse schemas, and `helpers/` holds provider and maintenance code. The Evidence projects in `dashboards/` consume the gold tables.
 
 ## Run locally
 
@@ -8,8 +8,8 @@ Install [Bruin CLI](https://getbruin.com/docs/bruin/) and run from the repositor
 
 ```sh
 cp .bruin.yml.example .bruin.yml
-bruin run --no-validation --workers 1 --only main --var ingest=false .
-bruin validate .
+bruin run --no-validation --workers 1 --only main --var ingest=false pipeline
+bruin validate pipeline
 ```
 
 This smoke run creates `football.duckdb` with the bronze schemas, reference data and models. It needs no API keys. The production quality checks require a populated warehouse, so the smoke run executes the main assets only. The initial run bypasses SQL preflight because the tables it needs to explain are created during the run.
@@ -19,10 +19,10 @@ This smoke run creates `football.duckdb` with the bronze schemas, reference data
 Copy `.env.example` to `.env` and add the Sportmonks and Highlightly keys. For MotherDuck, set the database and token in the `motherduck` environment of `.bruin.yml`. Run an initial historical load against an empty warehouse.
 
 ```sh
-bruin run --environment motherduck --no-validation --workers 1 --full-refresh .
+bruin run --environment motherduck --no-validation --workers 1 --full-refresh pipeline
 ```
 
-Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, use the provider CLI under `assets/bronze/`, then run Bruin with `--var ingest=false` to use the loaded data.
+Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, run `python -m pipeline.helpers.sportmonks.run` or `python -m pipeline.helpers.highlightly.run` with the relevant scope, then run Bruin with `--var ingest=false` to use the loaded data.
 
 Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq producers use the previous gold snapshot when it exists. Set `GROQ_API_KEY` to enable match discussions.
 
@@ -34,8 +34,8 @@ If you schedule the pipeline through Bruin Cloud, use that as the scheduler for 
 
 ## Quality and warehouse tools
 
-Bruin runs the checks in `assets/quality/checks.sql`. Use `assets/quality/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `assets/warehouse/`.
+Bruin runs the checks in `pipeline/assets/meta/quality_checks.sql`. Use `pipeline/helpers/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `pipeline/helpers/warehouse/`.
 
 ## Dashboards
 
-The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python assets/publish/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.
+The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python pipeline/helpers/publish/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.
