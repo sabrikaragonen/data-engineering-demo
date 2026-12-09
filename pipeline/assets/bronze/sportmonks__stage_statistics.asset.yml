@@ -1,4 +1,0 @@
-name: bronze.sportmonks__stage_statistics
-type: duckdb.source
-depends:
-  - bronze.ingest

@@ -39,7 +39,7 @@ from datetime import date, timedelta
 import duckdb
 import requests
 
-from .api import get, get_paginated
+from .api import get_paginated
 from .config import (
     API_BASE,
     DATE_CHUNK_DAYS,
@@ -198,54 +198,65 @@ def _handle_static(conn, entry: dict, ctx: _Context) -> int:
     return total
 
 
-def _handle_seasons_from_league(conn, entry: dict, ctx: _Context) -> list:
-    """
-    For each league in scope: fetch the league record with include=seasons,
-    extract the seasons[] array, and filter by FIRST_SEASON_YEAR.  Persist the
-    league's COMPLETE season list (bronze stays whole even on --seasons runs)
-    and populate ctx.all_seasons / ctx.current_seasons (one current season per
-    league) / ctx.season_league so season-based entries iterate correctly.
-    A season scope (--seasons) narrows only the ITERATION lists, not storage.
-    """
-    delete_global(conn, entry["table"], ctx.league_delete_scope())
-    all_seasons, current_seasons = [], []
+def _season_context(ctx, league_id, seasons):
+    ctx.season_league.update({season["id"]: league_id for season in seasons})
+    scoped = [season for season in seasons if not ctx.season_scope or season["name"] in ctx.season_scope]
+    current = [season for season in scoped if season.get("is_current")]
+    if seasons and not current and not ctx.season_scope:
+        current = [max(seasons, key=lambda season: season["starting_at"])]
+    ctx.all_seasons.extend(scoped)
+    ctx.current_seasons.extend(current)
+
+
+def _handle_seasons_from_league(conn, entry: dict, ctx: _Context):
+    """Derive the season catalog from the raw league payload during manual backfills."""
+    payloads = {}
     for league_id in ctx.league_scope:
-        raw = get(
-            entry["path"].format(league_id=league_id),
-            {"include": "seasons"}, _base(entry),
-        )["data"]["seasons"]
+        result = conn.execute(
+            "SELECT raw_json FROM bronze.sportmonks__league WHERE _league_id = ?",
+            [league_id],
+        ).fetchone()
+        if not result:
+            raise ValueError(f"No Sportmonks league payload for {league_id}; run the league loader first")
+        payloads[league_id] = json.loads(result[0])["seasons"]
+
+    delete_global(conn, entry["table"], ctx.league_delete_scope())
+    for league_id, raw in payloads.items():
         seasons = sorted(
-            [s for s in raw if int(s["name"][:4]) >= FIRST_SEASON_YEAR],
-            key=lambda s: s["starting_at"],
+            (season for season in raw if int(season["name"][:4]) >= FIRST_SEASON_YEAR),
+            key=lambda season: season["starting_at"],
         )
         insert_batch(conn, entry["table"], _rows(seasons, league_id=league_id))
-        ctx.season_league.update({s["id"]: league_id for s in seasons})
+        _season_context(ctx, league_id, seasons)
+        log.info("League %d: %d seasons written", league_id, len(seasons))
+    ctx.all_seasons.sort(key=lambda season: season["starting_at"])
 
-        in_scope = seasons
-        if ctx.season_scope:
-            in_scope = [s for s in seasons if s["name"] in ctx.season_scope]
-            if not in_scope:
-                log.warning("league %d: no seasons match scope %s",
-                            league_id, sorted(ctx.season_scope))
-        current = [s for s in in_scope if s.get("is_current")]
-        if not current and not ctx.season_scope:
-            current = [max(seasons, key=lambda s: s["starting_at"])]
-        all_seasons.extend(in_scope)
-        current_seasons.extend(current)
 
-        log.info("%-46s league %-6d %d rows (%s – %s), %d in scope",
-                 entry["table"] + ":", league_id, len(seasons),
-                 seasons[0]["name"], seasons[-1]["name"], len(in_scope))
+def load_table(conn, table, mode):
+    """Load one output using the upstream bronze tables as iteration state."""
+    entry = next(entry for entry in ENDPOINT_MANIFEST if entry["table"] == table and mode in entry["modes"])
+    ctx = _Context()
+    strategy = entry["strategy"]
+    if strategy in {"season_based", "stage_based", "round_based"} or (strategy == "date_based" and mode == "full"):
+        for league_id in ctx.league_scope:
+            rows = conn.execute(
+                "SELECT raw_json FROM bronze.sportmonks__seasons WHERE _league_id = ? ORDER BY raw_json->>'starting_at'",
+                [league_id],
+            ).fetchall()
+            if not rows:
+                raise ValueError(f"No Sportmonks seasons for league {league_id}; run the seasons asset first")
+            _season_context(ctx, league_id, [json.loads(raw) for (raw,) in rows])
+        ctx.all_seasons.sort(key=lambda season: season["starting_at"])
 
-    ctx.all_seasons = sorted(all_seasons, key=lambda s: s["starting_at"])
-    ctx.current_seasons = current_seasons
-    if ctx.season_scope and not current_seasons:
-        log.warning("season scope contains no current season — "
-                    "incremental-mode seasonal entries will load 0 seasons")
-    log.info("current season(s): %s",
-             [f"{s['name']} (league {ctx.season_league[s['id']]})"
-              for s in ctx.current_seasons])
-    return ctx.all_seasons
+    if strategy in {"stage_based", "round_based"}:
+        parent, season_map = (
+            ("sportmonks__stages", ctx.stage_map) if strategy == "stage_based"
+            else ("sportmonks__rounds", ctx.round_map)
+        )
+        for season_id, identifier in conn.execute(f"SELECT DISTINCT _season_id, id FROM bronze.{parent}").fetchall():
+            season_map.setdefault(season_id, []).append({"id": identifier})
+
+    _dispatch(conn, entry, ctx, mode)
 
 
 def _handle_season_based(conn, entry: dict, seasons: list, ctx: _Context) -> dict:

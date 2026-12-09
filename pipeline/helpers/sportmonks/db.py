@@ -36,10 +36,11 @@ def connect(db_path: str = None) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
+def ensure_schema(conn: duckdb.DuckDBPyConnection, tables=None) -> None:
     """Create bronze schema and tables; migrate old schemas gracefully."""
-    ensure_bronze_tables(conn, ALL_TABLES)
-    for table in ALL_TABLES:
+    tables = ALL_TABLES if tables is None else tables
+    ensure_bronze_tables(conn, tables)
+    for table in tables:
         # Migrate: add columns that may be missing from an older schema
         existing = {row[0] for row in conn.execute(f"DESCRIBE bronze.{table}").fetchall()}
         for col, dtype in [("_season_id", "INTEGER"), ("_fixture_date", "DATE"),
@@ -56,34 +57,26 @@ def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
     # Cross-league tables (players, transfers, rivals, reference data) stay
     # NULL by design — their rows do not belong to a single league.
     # Idempotent: the WHERE clauses make re-runs no-ops.
-    for table in DATE_TABLES:
-        conn.execute(f"""
-            UPDATE bronze.{table}
-            SET _league_id = CAST(raw_json->>'league_id' AS INTEGER)
-            WHERE _league_id IS NULL
-        """)
-    conn.execute("""
-        UPDATE bronze.sportmonks__seasons
-        SET _league_id = CAST(raw_json->>'league_id' AS INTEGER)
-        WHERE _league_id IS NULL
-    """)
-    conn.execute("""
-        UPDATE bronze.sportmonks__league
-        SET _league_id = id
-        WHERE _league_id IS NULL
-    """)
-    for table in SEASONAL_TABLES:
-        if table == "sportmonks__seasons":
-            continue
-        conn.execute(f"""
-            UPDATE bronze.{table} t
-            SET _league_id = s._league_id
-            FROM bronze.sportmonks__seasons s
-            WHERE t._league_id IS NULL
-              AND t._season_id = s.id
-              AND s._league_id IS NOT NULL
-        """)
-    log.info("Schema verified (%d tables)", len(ALL_TABLES))
+    for table in tables:
+        if table == "sportmonks__league":
+            conn.execute("UPDATE bronze.sportmonks__league SET _league_id = id WHERE _league_id IS NULL")
+        elif table in DATE_TABLES or table == "sportmonks__seasons":
+            conn.execute(f"""
+                UPDATE bronze.{table}
+                SET _league_id = CAST(raw_json->>'league_id' AS INTEGER)
+                WHERE _league_id IS NULL
+            """)
+        elif table in SEASONAL_TABLES:
+            conn.execute(f"""
+                UPDATE bronze.{table} t
+                SET _league_id = s._league_id
+                FROM bronze.sportmonks__seasons s
+                WHERE t._league_id IS NULL
+                  AND t._season_id = s.id
+                  AND s._league_id IS NOT NULL
+            """)
+
+    log.info("Schema verified (%d tables)", len(tables))
 
 
 # ── Delete helpers ────────────────────────────────────────────────────────────

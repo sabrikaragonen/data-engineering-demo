@@ -1,4 +1,0 @@
-name: bronze.groq__llm_match_discussions
-type: duckdb.source
-depends:
-  - bronze.ingest

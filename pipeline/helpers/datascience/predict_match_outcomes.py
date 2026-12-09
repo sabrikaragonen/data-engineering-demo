@@ -330,6 +330,19 @@ def run(con, db: str, dry_run: bool) -> None:
     log.info(f"Refreshed {len(to_insert)} predictions in bronze")
 
 
+def ingest():
+    from ..warehouse_connection import current_database, ingestion_connection
+
+    with ingestion_connection() as (warehouse, live, _):
+        con = warehouse.client
+        db = current_database(con)
+        con.execute("CREATE SCHEMA IF NOT EXISTS bronze")
+        con.execute(BRONZE_CREATE_SQL.format(db=db))
+        migrate_bronze(con, db)
+        if live and warehouse.type == "motherduck":
+            run(con, db, dry_run=False)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Predict upcoming match outcomes (Poisson)")
     parser.add_argument("--db",      default=DB_DEFAULT,  help="MotherDuck database name")

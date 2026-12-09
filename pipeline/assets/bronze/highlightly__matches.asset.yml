@@ -1,4 +1,0 @@
-name: bronze.highlightly__matches
-type: duckdb.source
-depends:
-  - bronze.ingest

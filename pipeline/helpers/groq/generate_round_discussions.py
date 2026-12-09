@@ -394,6 +394,22 @@ def process_round(
         log.info(f"  Inserted {len(to_insert)} bronze rows")
 
 
+def ingest():
+    from ..warehouse_connection import current_database, ingestion_connection
+
+    with ingestion_connection() as (warehouse, live, _):
+        con = warehouse.client
+        db = current_database(con)
+        con.execute("CREATE SCHEMA IF NOT EXISTS bronze")
+        con.execute(BRONZE_CREATE_SQL.format(db=db))
+        if live and warehouse.type == "motherduck" and os.getenv("GROQ_API_KEY"):
+            season = con.execute(
+                "SELECT season FROM gold.dim_date WHERE is_current_season ORDER BY date DESC LIMIT 1"
+            ).fetchone()
+            if season:
+                generate_discussions(con, db, season[0])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Generate AI round discussions via Groq")
     parser.add_argument("--season",     required=True,       help="Season, e.g. 2024/25")

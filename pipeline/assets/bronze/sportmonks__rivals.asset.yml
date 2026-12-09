@@ -1,4 +1,0 @@
-name: bronze.sportmonks__rivals
-type: duckdb.source
-depends:
-  - bronze.ingest

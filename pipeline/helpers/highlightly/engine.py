@@ -139,7 +139,7 @@ def _flush(conn, batch: list) -> int:
 
 def run(conn, mode: str = "incremental", leagues: list = None, seasons: list = None,
         from_date=None, to_date=None, details_limit: int = None,
-        overwrite: bool = False) -> None:
+        overwrite: bool = False, table: str | None = None) -> None:
     """
     mode      full        re-list every season in scope
               incremental re-list only the seasons the run touches
@@ -147,6 +147,7 @@ def run(conn, mode: str = "incremental", leagues: list = None, seasons: list = N
     seasons   explicit season scope; overrides what the window would imply
     from/to   date window for the detail pass (and, absent an explicit season
               scope, the seasons that get re-listed)
+    table     limit writes to one bronze table
     overwrite refetch details that already exist (window/season-scoped only —
               run.py refuses it unscoped)
     """
@@ -167,7 +168,7 @@ def run(conn, mode: str = "incremental", leagues: list = None, seasons: list = N
         return
 
     try:
-        for lid in league_ids:
+        for lid in league_ids if table != DETAILS_TABLE else []:
             # Historical seasons are finished and do not change, so re-listing
             # them on every run would waste 4 calls each. Incremental lists
             # only what the run touches; full re-lists the whole scope.
@@ -179,19 +180,22 @@ def run(conn, mode: str = "incremental", leagues: list = None, seasons: list = N
                      LEAGUES[lid]["name"], mode, scopes[lid], to_list,
                      from_date or "-", to_date or "-")
             for season in to_list:
-                refresh_match_list(conn, lid, season)
-                refresh_standings(conn, lid, season)
+                if table in (None, MATCHES_TABLE):
+                    refresh_match_list(conn, lid, season)
+                if table in (None, STANDINGS_TABLE):
+                    refresh_standings(conn, lid, season)
     except BudgetExhausted as exc:
         log.warning("budget spent during listing: %s", exc)
         return
 
-    fetch_details(conn, scopes, from_date=from_date, to_date=to_date,
-                  limit=details_limit, overwrite=overwrite)
+    if table in (None, DETAILS_TABLE):
+        fetch_details(conn, scopes, from_date=from_date, to_date=to_date,
+                      limit=details_limit, overwrite=overwrite)
 
     # Remaining budget is only known once the API has answered, so the verified
     # figure lands here rather than at the top of the run.
     log.info("calls used this run: %d (remaining %d)", api.calls_made(), api.remaining())
-    for lid in league_ids:
+    for lid in league_ids if table is None else []:
         log.info("%s coverage:", LEAGUES[lid]["name"])
         for season, listed, finished, detailed in db.coverage(conn, lid):
             pct = (detailed / finished * 100) if finished else 0.0

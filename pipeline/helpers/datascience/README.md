@@ -88,4 +88,4 @@ python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_d
 
 The manual command uses `MOTHERDUCK_TOKEN` from the environment or the repo's
 `.env`. The nightly Bruin run uses the configured MotherDuck connection and
-predicts from the previous gold snapshot.
+predicts from the gold match tables built by the same run.

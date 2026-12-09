@@ -1,4 +1,0 @@
-name: bronze.sportmonks__core_continents
-type: duckdb.source
-depends:
-  - bronze.ingest

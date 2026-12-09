@@ -173,11 +173,9 @@ ENDPOINT_MANIFEST = [
     },
     {
         "table":    "sportmonks__seasons",
-        # Extracts the seasons[] array from each league response (one call per
-        # league in LEAGUE_IDS) and filters by FIRST_SEASON_YEAR.  Also populates
-        # ctx.all_seasons / ctx.current_seasons (one current season PER league)
-        # so subsequent season_based entries know which seasons to iterate.
-        "path":     "/leagues/{league_id}",
+        # Manual backfills reuse the league payload, like the Bruin SQL asset.
+        # This entry has no API endpoint of its own.
+        "path":     "",
         "strategy": "seasons_from_league",
         "delete":   "global",
         "includes": "",

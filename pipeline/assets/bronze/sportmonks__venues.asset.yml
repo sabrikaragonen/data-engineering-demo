@@ -1,4 +1,0 @@
-name: bronze.sportmonks__venues
-type: duckdb.source
-depends:
-  - bronze.ingest
