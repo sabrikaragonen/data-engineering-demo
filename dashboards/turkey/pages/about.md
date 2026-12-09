@@ -24,7 +24,7 @@ A fully automated data pipeline that:
 
 - Ingests live match data from [Sportmonks](https://www.sportmonks.com/) and [Highlightly](https://soccer.highlightly.net/) into a **MotherDuck** cloud data warehouse
 - Conforms both providers onto shared keys, so a club is one club no matter who reported it
-- Transforms raw JSON through **Bronze → Silver → Gold** layers using **dbt**
+- Transforms raw JSON through **Bronze → Silver → Gold** layers using **Bruin**
 - Serves analytics via this **Evidence.dev** dashboard, deployed on **Vercel**
 - Runs nightly via **GitHub Actions**
 

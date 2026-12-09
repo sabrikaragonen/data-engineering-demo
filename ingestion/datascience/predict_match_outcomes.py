@@ -4,7 +4,7 @@ Predict match outcomes for upcoming fixtures (the "data science team").
 
 Fits a Poisson attack/defense goals model per league from completed matches
 in the gold layer, and writes win/draw/loss probabilities for every upcoming
-fixture in every league to bronze.datascience__match_predictions. dbt then
+fixture in every league to bronze.datascience__match_predictions. Bruin then
 models the bronze data into silver + gold.
 
 Predictions are refreshed on every run for fixtures at least FREEZE_LEAD_DAYS

@@ -1,0 +1,13 @@
+default_environment: local
+environments:
+  local:
+    connections:
+      duckdb:
+        - name: warehouse
+          path: ./football.duckdb
+  motherduck:
+    connections:
+      motherduck:
+        - name: warehouse
+          database: your_database
+          token: your_token

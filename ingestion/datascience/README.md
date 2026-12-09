@@ -5,7 +5,7 @@ it fits a Poisson goals model per league from completed matches in the gold
 layer and hands over win/draw/loss probabilities for every upcoming fixture in
 every league. The handover lands in
 `bronze.datascience__match_predictions`, which is the contract downstream
-layers (dbt silver/gold, #399) rely on.
+layers (Bruin silver/gold, #399) rely on.
 
 ## Contract: `bronze.datascience__match_predictions`
 

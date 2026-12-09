@@ -38,7 +38,7 @@ def main() -> None:
     parser.add_argument("--confirm", action="store_true", help="Required to actually run — prevents accidental overwrites")
     args = parser.parse_args()
 
-    local_path = os.environ.get("DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb"))
+    local_path = os.environ.get("DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "football.duckdb"))
     token = os.environ["MOTHERDUCK_TOKEN"]
 
     if not args.confirm:

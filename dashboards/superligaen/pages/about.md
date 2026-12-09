@@ -21,7 +21,7 @@ That's how this project was born.
 A fully automated data pipeline that:
 
 - Ingests live match data from [Sportmonks](https://www.sportmonks.com/) into a **MotherDuck** cloud data warehouse
-- Transforms raw JSON through **Bronze → Silver → Gold** layers using **dbt**
+- Transforms raw JSON through **Bronze → Silver → Gold** layers using **Bruin**
 - Serves analytics via this **Evidence.dev** dashboard, deployed on **Vercel**
 - Runs nightly via **GitHub Actions**
 

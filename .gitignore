@@ -16,12 +16,6 @@ build/
 venv/
 env/
 
-# dbt
-.dbt/
-dbt/target/
-dbt/dbt_packages/
-dbt/logs/
-dbt/.user.yml
 logs/
 
 # Evidence.dev (one project per dashboards/<site>/)
@@ -45,3 +39,10 @@ Thumbs.db
 
 # Claude Code
 .claude/
+
+# Local Bruin connections
+.bruin.yml
+.bruin/
+logs/runs
+logs/*.log
+logs/queries

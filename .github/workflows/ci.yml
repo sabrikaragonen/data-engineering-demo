@@ -1,52 +1,24 @@
-name: CI
+name: Bruin CI
 
 on:
+  push:
+    branches: [main]
   pull_request:
-    branches:
-      - main
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   validate:
-    name: Validate
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v5
-
-      - name: Set up Python
-        uses: actions/setup-python@v6
+      - uses: actions/checkout@v5
+      - uses: bruin-data/setup-bruin@9d3e8ac1f2fd4c03b83a0da0bccc608861d102ff
         with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      - name: Validate Python syntax
+          version: 0.11.849
+      - name: Build every asset on DuckDB
         run: |
-          python -m py_compile ingestion/sportmonks/run.py
-          python -m py_compile ingestion/sportmonks/api.py
-          python -m py_compile ingestion/sportmonks/db.py
-          python -m py_compile ingestion/sportmonks/config.py
-          python -m py_compile ingestion/sportmonks/engine.py
-          python -m py_compile ingestion/highlightly/run.py
-          python -m py_compile ingestion/highlightly/api.py
-          python -m py_compile ingestion/highlightly/db.py
-          python -m py_compile ingestion/highlightly/config.py
-          python -m py_compile ingestion/highlightly/engine.py
-
-      - name: dbt deps
-        working-directory: dbt
-        env:
-          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: dbt deps
-
-      - name: dbt compile
-        working-directory: dbt
-        env:
-          MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
-        run: dbt compile --target prod
+          cp .bruin.yml.example .bruin.yml
+          bruin validate --fast .
+          bruin run --no-validation --workers 1 --only main --var ingest=false .
+          bruin validate .

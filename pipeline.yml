@@ -1,0 +1,8 @@
+name: football-analytics
+schedule: "0 23 * * *"
+default_connections:
+  duckdb: warehouse
+variables:
+  ingest:
+    type: boolean
+    default: true

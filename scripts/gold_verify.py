@@ -9,7 +9,7 @@ Workflow:
 
     python scripts/pull_from_prod.py            # local gold == prod gold
     python scripts/gold_verify.py snapshot      # freeze that as gold_baseline
-    cd dbt && ../.venv/bin/dbt run --select gold.*
+    bruin run --no-validation --workers 1 --var ingest=false --only main .
     python scripts/gold_verify.py diff          # what actually changed?
 
 `diff` exits 1 when anything differs, so it can gate a PR. A refactor that is
@@ -32,7 +32,6 @@ Usage:
 """
 
 import argparse
-import json
 import logging
 import os
 import sys
@@ -43,7 +42,6 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 log = logging.getLogger(__name__)
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_MANIFEST = os.path.join(_PROJECT_ROOT, "dbt", "target", "manifest.json")
 
 GOLD = "gold"
 BASELINE = "gold_baseline"
@@ -55,23 +53,19 @@ def q(name: str) -> str:
 
 
 def natural_keys() -> dict[str, list[str]]:
-    """Model name -> natural key columns, read from the models' own unique_key
-    configs so the harness can never disagree with the models about grain."""
-    if not os.path.exists(_MANIFEST):
-        log.warning("No dbt manifest at %s — SK drift checks will be skipped", _MANIFEST)
-        return {}
-    manifest = json.load(open(_MANIFEST))
-    keys = {}
-    for node in manifest.get("nodes", {}).values():
-        if node.get("resource_type") != "model":
-            continue
-        if not node.get("path", "").startswith("gold"):
-            continue
-        uk = node.get("config", {}).get("unique_key")
-        if not uk:
-            continue
-        keys[node["name"]] = [uk] if isinstance(uk, str) else list(uk)
-    return keys
+    """Business keys used by the gold dimension merges."""
+    return {
+        'dim_coach': ['coach_id', '_source'],
+        'dim_formation': ['formation'],
+        'dim_league': ['league_id', '_source'],
+        'dim_match': ['match_id', '_source'],
+        'dim_match_event_type': ['event_type_code', 'event_sub_type_code'],
+        'dim_player': ['player_id', '_source'],
+        'dim_position': ['position_name'],
+        'dim_referee': ['referee_key', '_source'],
+        'dim_stadium': ['stadium_key', '_source'],
+        'dim_team': ['team_id', '_source'],
+    }
 
 
 def relations(conn, schema: str) -> dict[str, str]:
@@ -321,7 +315,7 @@ def main() -> None:
     args = parser.parse_args()
 
     path = args.db or os.environ.get(
-        "DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb")
+        "DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "football.duckdb")
     )
     if not os.path.exists(path):
         log.error("No local DuckDB at %s", path)

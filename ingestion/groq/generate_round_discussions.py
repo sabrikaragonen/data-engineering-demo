@@ -425,7 +425,7 @@ def main() -> None:
 
     personas = load_personas(con, args.db)
     if not personas:
-        log.error("No personas found in gold.dim_persona — run 'dbt seed' first")
+        log.error("No personas found in gold.dim_persona — build the Bruin gold assets first")
         return
     log.info(f"Loaded {len(personas)} personas: {[p['name'] for p in personas]}")
 

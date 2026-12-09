@@ -1,0 +1,73 @@
+name: Football pipeline
+
+on:
+  schedule:
+    - cron: "0 23 * * *"
+  workflow_dispatch:
+    inputs:
+      full_refresh:
+        description: Load historical data
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: football-warehouse
+  cancel-in-progress: false
+
+jobs:
+  bruin:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.FOOTBALL_DATABASE != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      FOOTBALL_DATABASE: ${{ vars.FOOTBALL_DATABASE }}
+      MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
+      SPORTMONKS_API_KEY: ${{ secrets.SPORTMONKS_API_KEY }}
+      HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: bruin-data/setup-bruin@9d3e8ac1f2fd4c03b83a0da0bccc608861d102ff
+        with:
+          version: 0.11.849
+      - name: Configure MotherDuck and run Bruin
+        env:
+          FULL_REFRESH: ${{ inputs.full_refresh }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          database = os.environ["FOOTBALL_DATABASE"]
+          token = os.environ["MOTHERDUCK_TOKEN"]
+          if not database or not token:
+              raise SystemExit("Configure FOOTBALL_DATABASE and MOTHERDUCK_TOKEN in GitHub Actions.")
+          settings = {
+              "default_environment": "motherduck",
+              "environments": {
+                  "motherduck": {"connections": {"motherduck": [
+                      {"name": "warehouse", "database": database, "token": token}
+                  ]}}
+              }
+          }
+          Path(".bruin.yml").write_text(json.dumps(settings))
+          PY
+          args=(--no-validation --workers 1)
+          if [[ "$FULL_REFRESH" == "true" ]]; then
+            args+=(--full-refresh)
+          fi
+          bruin run "${args[@]}" .
+      - name: Refresh dashboard share
+        if: ${{ vars.FOOTBALL_SHARE_DATABASE != '' }}
+        env:
+          SHARE_DATABASE: ${{ vars.FOOTBALL_SHARE_DATABASE }}
+        run: |
+          pip install -r requirements.txt
+          python scripts/refresh_share.py --source "$FOOTBALL_DATABASE" --target "$SHARE_DATABASE"

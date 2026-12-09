@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument("--db", default="superligaen", help="MotherDuck database name (default: superligaen)")
     args = parser.parse_args()
 
-    local_path = os.environ.get("DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb"))
+    local_path = os.environ.get("DUCKDB_PATH", os.path.join(_PROJECT_ROOT, "football.duckdb"))
     token = os.environ["MOTHERDUCK_TOKEN"]
 
     log.info("Connecting to MotherDuck: %s", args.db)
