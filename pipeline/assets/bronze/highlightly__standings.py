@@ -27,6 +27,6 @@ def refresh_standings(conn, league_id: int, season: int) -> int:
     return len(groups)
 
 if __name__ == "__main__":
-    from pipeline.helpers.highlightly.asset import ingest
+    from pipeline.helpers.highlightly.engine import refresh_asset
 
-    ingest(STANDINGS_TABLE, refresh=refresh_standings)
+    refresh_asset(STANDINGS_TABLE, refresh=refresh_standings)

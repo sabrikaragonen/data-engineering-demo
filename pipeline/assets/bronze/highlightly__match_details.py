@@ -82,6 +82,6 @@ def _flush(conn, batch: list) -> int:
     return len(batch)
 
 if __name__ == "__main__":
-    from pipeline.helpers.highlightly.asset import ingest
+    from pipeline.helpers.highlightly.engine import refresh_asset
 
-    ingest(DETAILS_TABLE, load_details=fetch_details)
+    refresh_asset(DETAILS_TABLE, load_details=fetch_details)

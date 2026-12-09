@@ -8,19 +8,17 @@ depends:
   - bronze.sportmonks__seasons
 @bruin """
 
-ENDPOINTS = (
-    {
-        "table":    "sportmonks__round_statistics",
-        "path":     "/statistics/rounds/{round_id}",
-        "strategy": "round_based",
-        "delete":   "seasonal",
-        "includes": "type;participant",
-        "modes":    ["full", "incremental"],
-    },
-)
+ENDPOINT = {
+    "table":    "sportmonks__round_statistics",
+    "path":     "/statistics/rounds/{round_id}",
+    "strategy": "round_based",
+    "delete":   "seasonal",
+    "includes": "type;participant",
+    "modes":    ["full", "incremental"],
+}
 
 
 if __name__ == "__main__":
-    from pipeline.helpers.sportmonks.asset import ingest
+    from pipeline.helpers.sportmonks.engine import refresh_asset
 
-    ingest(ENDPOINTS)
+    refresh_asset(ENDPOINT)

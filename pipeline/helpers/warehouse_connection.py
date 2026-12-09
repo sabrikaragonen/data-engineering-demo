@@ -30,3 +30,12 @@ def require_key(name):
 def current_database(con):
     name = con.execute("SELECT current_database()").fetchone()[0]
     return '"' + name.replace('"', '""') + '"'
+
+
+
+def table_exists(con, schema, table):
+    return con.execute(
+        "SELECT 1 FROM information_schema.tables "
+        "WHERE table_catalog = current_database() AND table_schema = ? AND table_name = ?",
+        [schema, table],
+    ).fetchone() is not None

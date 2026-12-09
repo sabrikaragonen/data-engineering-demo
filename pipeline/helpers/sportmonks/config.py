@@ -87,4 +87,9 @@ def endpoint_manifest():
                 "modes": ["full", "incremental"],
             }
         else:
-            yield from import_module(f"pipeline.assets.bronze.{name}").ENDPOINTS
+            asset = import_module(f"pipeline.assets.bronze.{name}")
+            if name == "sportmonks__transfers":
+                yield asset.FULL_ENDPOINT
+                yield asset.INCREMENTAL_ENDPOINT
+            else:
+                yield asset.ENDPOINT

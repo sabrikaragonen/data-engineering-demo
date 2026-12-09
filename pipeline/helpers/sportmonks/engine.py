@@ -48,6 +48,7 @@ from .config import (
     LEAGUE_IDS,
 )
 from ..bronze_schema import ensure_bronze_tables, insert_batch
+from ..warehouse_connection import ingestion_connection, require_key
 
 log = logging.getLogger(__name__)
 
@@ -563,3 +564,24 @@ def run(conn, mode: str = "incremental", tables: set = None,
             raise
 
     log.info("=== %s LOAD COMPLETE ===", mode.upper())
+
+
+
+def refresh_asset(endpoint, *, full_endpoint=None):
+    """Run one Bruin asset with the common scoped refresh transaction."""
+    with ingestion_connection() as (warehouse, live, full):
+        con = warehouse.client
+        entries = (endpoint, full_endpoint) if full_endpoint else (endpoint,)
+        prepare_tables(con, entries)
+        if not live:
+            return
+
+        require_key("SPORTMONKS_API_KEY")
+        entry = full_endpoint if full and full_endpoint else endpoint
+        con.execute("BEGIN TRANSACTION")
+        try:
+            load_table(con, entry, "full" if full else "incremental")
+            con.execute("COMMIT")
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise

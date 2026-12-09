@@ -24,26 +24,33 @@ secrets:
   - key: warehouse
 @bruin """
 
+from pipeline.helpers.bronze_schema import raw_json_rows
+from pipeline.helpers.sportmonks.api import endpoint_params, get_paginated
 from pipeline.helpers.sportmonks.config import CORE_API_BASE
+from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, table_exists
 
-ENDPOINTS = (
-    {
-        "table":        "sportmonks__core_regions",
-        "path":         "/regions",
-        "base":         CORE_API_BASE,
-        "strategy":     "static",
-        "delete":       "global",
-        "includes":     "",
-        # Filter to league countries only — global dataset is 3000+ rows.
-        # 320 = Denmark, 1161 = Scotland (Scotland currently has 0 regions
-        # in the core data, but keep it in the filter for when that changes).
-        "extra_params": {"filters": "regionCountries:320,1161"},
-        "modes":        ["full", "incremental"],
-    },
-)
+ENDPOINT = {
+    "table":        "sportmonks__core_regions",
+    "path":         "/regions",
+    "base":         CORE_API_BASE,
+    "strategy":     "static",
+    "delete":       "global",
+    "includes":     "",
+    # Filter to league countries only — global dataset is 3000+ rows.
+    # 320 = Denmark, 1161 = Scotland (Scotland currently has 0 regions
+    # in the core data, but keep it in the filter for when that changes).
+    "extra_params": {"filters": "regionCountries:320,1161"},
+    "modes":        ["full", "incremental"],
+}
 
 
 def materialize():
-    from pipeline.helpers.sportmonks.asset import materialize_reference
+    with ingestion_connection() as (warehouse, live, _):
+        if not live:
+            if table_exists(warehouse.client, "bronze", ENDPOINT["table"]):
+                return None
+            return raw_json_rows([])
 
-    return materialize_reference(ENDPOINTS[0])
+    require_key("SPORTMONKS_API_KEY")
+    records = get_paginated(ENDPOINT["path"], endpoint_params(ENDPOINT), CORE_API_BASE)
+    return raw_json_rows(records)

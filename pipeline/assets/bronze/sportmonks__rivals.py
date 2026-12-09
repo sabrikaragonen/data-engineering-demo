@@ -7,19 +7,17 @@ depends:
   - bronze.sportmonks__teams
 @bruin """
 
-ENDPOINTS = (
-    {
-        "table":    "sportmonks__rivals",
-        "path":     "/rivals/teams/{team_id}",
-        "strategy": "team_based",
-        "delete":   "global",
-        "includes": "team;rival",
-        "modes":    ["full", "incremental"],
-    },
-)
+ENDPOINT = {
+    "table":    "sportmonks__rivals",
+    "path":     "/rivals/teams/{team_id}",
+    "strategy": "team_based",
+    "delete":   "global",
+    "includes": "team;rival",
+    "modes":    ["full", "incremental"],
+}
 
 
 if __name__ == "__main__":
-    from pipeline.helpers.sportmonks.asset import ingest
+    from pipeline.helpers.sportmonks.engine import refresh_asset
 
-    ingest(ENDPOINTS)
+    refresh_asset(ENDPOINT)

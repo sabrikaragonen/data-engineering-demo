@@ -24,19 +24,28 @@ secrets:
   - key: warehouse
 @bruin """
 
-ENDPOINTS = (
-    {
-        "table":    "sportmonks__tv_stations",
-        "path":     "/tv-stations",
-        "strategy": "static",
-        "delete":   "global",
-        "includes": "",
-        "modes":    ["full", "incremental"],
-    },
-)
+from pipeline.helpers.bronze_schema import raw_json_rows
+from pipeline.helpers.sportmonks.api import endpoint_params, get_paginated
+from pipeline.helpers.sportmonks.config import API_BASE
+from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, table_exists
+
+ENDPOINT = {
+    "table":    "sportmonks__tv_stations",
+    "path":     "/tv-stations",
+    "strategy": "static",
+    "delete":   "global",
+    "includes": "",
+    "modes":    ["full", "incremental"],
+}
 
 
 def materialize():
-    from pipeline.helpers.sportmonks.asset import materialize_reference
+    with ingestion_connection() as (warehouse, live, _):
+        if not live:
+            if table_exists(warehouse.client, "bronze", ENDPOINT["table"]):
+                return None
+            return raw_json_rows([])
 
-    return materialize_reference(ENDPOINTS[0])
+    require_key("SPORTMONKS_API_KEY")
+    records = get_paginated(ENDPOINT["path"], endpoint_params(ENDPOINT), API_BASE)
+    return raw_json_rows(records)

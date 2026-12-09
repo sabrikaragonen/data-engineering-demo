@@ -38,6 +38,6 @@ def refresh_match_list(conn, league_id: int, season: int) -> int:
     return len(matches)
 
 if __name__ == "__main__":
-    from pipeline.helpers.highlightly.asset import ingest
+    from pipeline.helpers.highlightly.engine import refresh_asset
 
-    ingest(MATCHES_TABLE, refresh=refresh_match_list)
+    refresh_asset(MATCHES_TABLE, refresh=refresh_match_list)
