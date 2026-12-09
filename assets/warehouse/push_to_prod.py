@@ -5,10 +5,10 @@ Discovers all schemas and tables dynamically from the local file.
 Nukes the target schemas before uploading.
 
 Usage:
-  python scripts/push_to_prod.py --confirm                        # → superligaen (prod), all schemas
-  python scripts/push_to_prod.py --confirm --db superligaen_dev   # → different target db
-  python scripts/push_to_prod.py --confirm --schema gold           # → only the gold schema
-  python scripts/push_to_prod.py --confirm --schema gold silver    # → gold and silver only
+  python assets/warehouse/push_to_prod.py --confirm                        # → superligaen (prod), all schemas
+  python assets/warehouse/push_to_prod.py --confirm --db superligaen_dev   # → different target db
+  python assets/warehouse/push_to_prod.py --confirm --schema gold           # → only the gold schema
+  python assets/warehouse/push_to_prod.py --confirm --schema gold silver    # → gold and silver only
 
 --confirm is required to prevent accidental overwrites. Without it the script
 prints what it would do and exits.
@@ -17,6 +17,7 @@ prints what it would do and exits.
 import argparse
 import logging
 import os
+from pathlib import Path
 
 import duckdb
 from dotenv import load_dotenv
@@ -26,7 +27,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 SKIP_SCHEMAS = {"information_schema", "pg_catalog", "main"}
 

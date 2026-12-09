@@ -1,5 +1,5 @@
 // GENERATED FILE — do not edit by hand.
-// Rebuild with: python scripts/generate_globe_data.py
+// Rebuild with: python dashboards/hub/generate_globe_data.py
 //
 // Source: Natural Earth (public domain). `dots` is a flat [lon, lat, ...]
 // array in TENTHS of a degree; country ring coordinates are flat

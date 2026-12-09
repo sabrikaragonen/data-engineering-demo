@@ -32,6 +32,10 @@ The **Football pipeline** workflow runs Bruin at 23:00 UTC and supports manual r
 
 If you schedule the pipeline through Bruin Cloud, use that as the scheduler for the warehouse and disable the GitHub nightly workflow.
 
+## Quality and warehouse tools
+
+Bruin runs the checks in `assets/quality/checks.sql`. Use `assets/quality/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `assets/warehouse/`.
+
 ## Dashboards
 
-The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python scripts/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.
+The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python assets/publish/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.

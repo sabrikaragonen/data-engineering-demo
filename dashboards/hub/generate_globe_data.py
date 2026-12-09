@@ -15,7 +15,7 @@ Two layers come out of it:
                   label anchor for each one's pin.
 
 Usage:
-    python scripts/generate_globe_data.py
+    python dashboards/hub/generate_globe_data.py
 
 Writes: dashboards/hub/components/globe-data.js
 """
@@ -61,7 +61,7 @@ COVERED = {
     "Spain": {"label": "Spain", "anchor": (-3.7, 40.2)},
 }
 
-OUT_PATH = Path(__file__).resolve().parents[1] / "dashboards/hub/components/globe-data.js"
+OUT_PATH = Path(__file__).resolve().parent / "components/globe-data.js"
 
 
 def fetch(url: str) -> dict:
@@ -233,7 +233,7 @@ def main() -> None:
 
     header = (
         "// GENERATED FILE — do not edit by hand.\n"
-        "// Rebuild with: python scripts/generate_globe_data.py\n"
+        "// Rebuild with: python dashboards/hub/generate_globe_data.py\n"
         "//\n"
         "// Source: Natural Earth (public domain). `dots` is a flat [lon, lat, ...]\n"
         "// array in TENTHS of a degree; country ring coordinates are flat\n"
@@ -247,7 +247,7 @@ def main() -> None:
         f"export const countries = {json.dumps(countries, separators=(',', ':'))};\n"
     )
     OUT_PATH.write_text(header + body)
-    print(f"\nWrote {OUT_PATH.relative_to(Path(__file__).resolve().parents[1])} "
+    print(f"\nWrote {OUT_PATH.relative_to(Path(__file__).resolve().parents[2])} "
           f"({OUT_PATH.stat().st_size / 1024:.0f} KB)")
 
 

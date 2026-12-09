@@ -3,7 +3,7 @@
   // the countries we cover filled in the accent colour and pinned with a label.
   //
   // Everything geographic is precomputed and committed (globe-data.js, built by
-  // scripts/generate_globe_data.py) — no geo library ships to the browser and no
+  // dashboards/hub/generate_globe_data.py) — no geo library ships to the browser and no
   // projection maths runs at build time. Per frame the cost is one multiply-add
   // chain per dot: each dot's position on the unit sphere is trigged once on
   // mount, and rotation after that is pure arithmetic.

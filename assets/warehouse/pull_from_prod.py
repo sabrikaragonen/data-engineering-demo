@@ -5,13 +5,14 @@ Discovers all schemas and tables dynamically from the MotherDuck source.
 Nukes the local schemas before downloading.
 
 Usage:
-  python scripts/pull_from_prod.py                # ← superligaen (prod)
-  python scripts/pull_from_prod.py --db test
+  python assets/warehouse/pull_from_prod.py                # ← superligaen (prod)
+  python assets/warehouse/pull_from_prod.py --db test
 """
 
 import argparse
 import logging
 import os
+from pathlib import Path
 
 import duckdb
 from dotenv import load_dotenv
@@ -21,7 +22,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 SKIP_SCHEMAS = {"information_schema", "pg_catalog", "main"}
 

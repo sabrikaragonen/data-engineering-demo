@@ -7,10 +7,10 @@ with evidence, not confidence.
 
 Workflow:
 
-    python scripts/pull_from_prod.py            # local gold == prod gold
-    python scripts/gold_verify.py snapshot      # freeze that as gold_baseline
+    python assets/warehouse/pull_from_prod.py            # local gold == prod gold
+    python assets/quality/gold_verify.py snapshot      # freeze that as gold_baseline
     bruin run --no-validation --workers 1 --var ingest=false --only main .
-    python scripts/gold_verify.py diff          # what actually changed?
+    python assets/quality/gold_verify.py diff          # what actually changed?
 
 `diff` exits 1 when anything differs, so it can gate a PR. A refactor that is
 meant to change nothing should print "IDENTICAL" for every relation; a change
@@ -27,13 +27,14 @@ Checks per relation:
                           exist (checked on the candidate alone)
 
 Usage:
-    python scripts/gold_verify.py snapshot [--db PATH]
-    python scripts/gold_verify.py diff [--db PATH] [--only TABLE ...] [--samples N]
+    python assets/quality/gold_verify.py snapshot [--db PATH]
+    python assets/quality/gold_verify.py diff [--db PATH] [--only TABLE ...] [--samples N]
 """
 
 import argparse
 import logging
 import os
+from pathlib import Path
 import sys
 
 import duckdb
@@ -41,7 +42,7 @@ import duckdb
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 GOLD = "gold"
 BASELINE = "gold_baseline"
