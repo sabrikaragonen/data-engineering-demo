@@ -5,6 +5,19 @@ secrets:
   - key: warehouse
 @bruin """
 
-from pipeline.helpers.sportmonks.asset import ingest
+ENDPOINTS = (
+    {
+        "table":    "sportmonks__tv_stations",
+        "path":     "/tv-stations",
+        "strategy": "static",
+        "delete":   "global",
+        "includes": "",
+        "modes":    ["full", "incremental"],
+    },
+)
 
-ingest("sportmonks__tv_stations")
+
+if __name__ == "__main__":
+    from pipeline.helpers.sportmonks.asset import ingest
+
+    ingest(ENDPOINTS)

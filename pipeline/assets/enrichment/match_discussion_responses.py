@@ -1,16 +1,15 @@
-#!/usr/bin/env python3
-"""
-Generate AI round discussions using Groq.
-
-Reads match data and persona definitions from the gold layer, calls Groq
-once per match, and writes the raw API response to bronze.groq__llm_match_discussions.
-dbt then parses and models the bronze data into silver + gold.
-
-Usage:
-  python pipeline/helpers/groq/generate_round_discussions.py --season 2024/25 --round 26
-  python pipeline/helpers/groq/generate_round_discussions.py --season 2024/25  # auto-detects latest round
-  python pipeline/helpers/groq/generate_round_discussions.py --season 2024/25 --round 26 --db superligaen_dev
-"""
+""" @bruin
+name: enrichment.match_discussion_responses
+image: python:3.12
+secrets:
+  - key: warehouse
+depends:
+  - gold.dim_match_result
+  - gold.dim_persona
+  - gold.dim_team_side
+  - gold.fct_player_appearances
+  - gold.fct_team_matches
+@bruin """
 
 import argparse
 import logging
@@ -22,6 +21,9 @@ import duckdb
 from groq import Groq
 from dotenv import load_dotenv
 
+from pipeline.helpers.table_migration import create_with_history
+from pipeline.helpers.warehouse_connection import current_database, ingestion_connection
+
 load_dotenv()
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
@@ -30,7 +32,7 @@ log = logging.getLogger(__name__)
 DB_DEFAULT = "superligaen"
 
 # Replaces llama-3.3-70b-versatile, decommissioned by Groq on 2026-08-16.
-# The silver model drops any response that does not parse as JSON, so a model that
+# The gold fact drops any response that does not parse as JSON, so a model that
 # writes its reasoning into the message content (qwen3.6-27b does) empties the Fan
 # Forum silently rather than failing loudly. gpt-oss-120b keeps reasoning in a
 # separate field, so the content stays a clean JSON array.
@@ -43,8 +45,8 @@ LEAGUE_FILTER = (
     "f.league_sk = (SELECT league_sk FROM {db}.gold.dim_league WHERE league_id = 271)"
 )
 
-BRONZE_CREATE_SQL = """
-CREATE TABLE IF NOT EXISTS {db}.bronze.groq__llm_match_discussions (
+CREATE_SQL = """
+CREATE TABLE IF NOT EXISTS {db}.enrichment.match_discussion_responses (
     match_id     INTEGER,
     season       VARCHAR,
     round_number INTEGER,
@@ -346,14 +348,14 @@ def process_round(
 
     if force:
         con.execute(
-            f"DELETE FROM {db}.bronze.groq__llm_match_discussions WHERE season = ? AND round_number = ?",
+            f"DELETE FROM {db}.enrichment.match_discussion_responses WHERE season = ? AND round_number = ?",
             [season, round_number],
         )
         already_done = set()
     else:
         already_done = {
             r[0] for r in con.execute(
-                f"SELECT match_id FROM {db}.bronze.groq__llm_match_discussions WHERE season = ? AND round_number = ?",
+                f"SELECT match_id FROM {db}.enrichment.match_discussion_responses WHERE season = ? AND round_number = ?",
                 [season, round_number],
             ).fetchall()
         }
@@ -385,23 +387,27 @@ def process_round(
     if to_insert:
         con.executemany(
             f"""
-            INSERT INTO {db}.bronze.groq__llm_match_discussions
+            INSERT INTO {db}.enrichment.match_discussion_responses
                 (match_id, season, round_number, match_name, raw_response, generated_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
             to_insert,
         )
-        log.info(f"  Inserted {len(to_insert)} bronze rows")
+        log.info(f"  Inserted {len(to_insert)} response rows")
+
+
+def ensure_output(con, db):
+    create_with_history(
+        con, "enrichment.match_discussion_responses", CREATE_SQL.format(db=db),
+        "bronze.groq__llm_match_discussions",
+    )
 
 
 def ingest():
-    from ..warehouse_connection import current_database, ingestion_connection
-
     with ingestion_connection() as (warehouse, live, _):
         con = warehouse.client
         db = current_database(con)
-        con.execute("CREATE SCHEMA IF NOT EXISTS bronze")
-        con.execute(BRONZE_CREATE_SQL.format(db=db))
+        ensure_output(con, db)
         if live and warehouse.type == "motherduck" and os.getenv("GROQ_API_KEY"):
             season = con.execute(
                 "SELECT season FROM gold.dim_date WHERE is_current_season ORDER BY date DESC LIMIT 1"
@@ -421,7 +427,7 @@ def main() -> None:
 
     token = os.environ["MOTHERDUCK_TOKEN"]
     with duckdb.connect(f"md:{args.db}", config={"motherduck_token": token}) as con:
-        con.execute(BRONZE_CREATE_SQL.format(db=args.db))
+        ensure_output(con, args.db)
         generate_discussions(con, args.db, args.season, args.round, args.all_rounds, args.force)
 
 
@@ -438,10 +444,10 @@ def generate_discussions(con, db, season, round_number=None, all_rounds=False, f
     if all_rounds:
         if force:
             con.execute(
-                f"DELETE FROM {db}.bronze.groq__llm_match_discussions WHERE season = ?",
+                f"DELETE FROM {db}.enrichment.match_discussion_responses WHERE season = ?",
                 [season],
             )
-            log.info(f"--force: deleted all bronze rows for season {season}")
+            log.info(f"--force: deleted all response rows for season {season}")
 
         rounds = [
             r[0] for r in con.execute(
@@ -472,4 +478,7 @@ def generate_discussions(con, db, season, round_number=None, all_rounds=False, f
 
 
 if __name__ == "__main__":
-    main()
+    if "BRUIN_VARS" in os.environ:
+        ingest()
+    else:
+        main()

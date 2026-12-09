@@ -1,11 +1,7 @@
 """
 DuckDB connection, schema management, and write helpers.
 
-Table lists are derived from ENDPOINT_MANIFEST in config.py — the delete
-strategy on each entry determines which category a table falls into:
-  global     → DELETE FROM table (truncate)
-  seasonal   → DELETE WHERE _season_id = ?
-  date_window → DELETE WHERE _fixture_date BETWEEN ? AND ?
+Refresh scopes are defined by the individual endpoint assets.
 """
 
 import json
@@ -17,16 +13,10 @@ import duckdb
 from dotenv import load_dotenv
 
 from ..bronze_schema import ensure_bronze_tables
-from .config import DEFAULT_DB_PATH, ENDPOINT_MANIFEST
+from .config import DEFAULT_DB_PATH, endpoint_manifest
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 log = logging.getLogger(__name__)
-
-GLOBAL_TABLES   = [e["table"] for e in ENDPOINT_MANIFEST if e["delete"] == "global"]
-SEASONAL_TABLES = [e["table"] for e in ENDPOINT_MANIFEST if e["delete"] == "seasonal"]
-DATE_TABLES     = [e["table"] for e in ENDPOINT_MANIFEST if e["delete"] == "date_window"]
-ALL_TABLES      = GLOBAL_TABLES + SEASONAL_TABLES + DATE_TABLES
-
 
 def connect(db_path: str = None) -> duckdb.DuckDBPyConnection:
     path = db_path or os.environ.get("DUCKDB_PATH", DEFAULT_DB_PATH)
@@ -36,9 +26,12 @@ def connect(db_path: str = None) -> duckdb.DuckDBPyConnection:
     return conn
 
 
-def ensure_schema(conn: duckdb.DuckDBPyConnection, tables=None) -> None:
+def ensure_schema(conn: duckdb.DuckDBPyConnection, entries=None) -> None:
     """Create bronze schema and tables; migrate old schemas gracefully."""
-    tables = ALL_TABLES if tables is None else tables
+    entries = list(endpoint_manifest()) if entries is None else entries
+    tables = dict.fromkeys(entry["table"] for entry in entries)
+    date_tables = {entry["table"] for entry in entries if entry["delete"] == "date_window"}
+    seasonal_tables = {entry["table"] for entry in entries if entry["delete"] == "seasonal"}
     ensure_bronze_tables(conn, tables)
     for table in tables:
         # Migrate: add columns that may be missing from an older schema
@@ -60,13 +53,13 @@ def ensure_schema(conn: duckdb.DuckDBPyConnection, tables=None) -> None:
     for table in tables:
         if table == "sportmonks__league":
             conn.execute("UPDATE bronze.sportmonks__league SET _league_id = id WHERE _league_id IS NULL")
-        elif table in DATE_TABLES or table == "sportmonks__seasons":
+        elif table in date_tables or table == "sportmonks__seasons":
             conn.execute(f"""
                 UPDATE bronze.{table}
                 SET _league_id = CAST(raw_json->>'league_id' AS INTEGER)
                 WHERE _league_id IS NULL
             """)
-        elif table in SEASONAL_TABLES:
+        elif table in seasonal_tables:
             conn.execute(f"""
                 UPDATE bronze.{table} t
                 SET _league_id = s._league_id

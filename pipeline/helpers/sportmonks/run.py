@@ -23,7 +23,7 @@ complete regardless.
 Modes
 -----
 Both modes load every table.  The difference is refresh granularity, driven by
-each table's delete strategy in ENDPOINT_MANIFEST:
+each table’s delete strategy:
 
   full          Complete historical load from FIRST_SEASON_YEAR onwards.
                   global tables   → full truncate + reload
@@ -35,7 +35,7 @@ each table's delete strategy in ENDPOINT_MANIFEST:
                   seasonal tables → current season only deleted + reloaded
                   fixtures        → rolling window: last 7 days + next 60 days
 
-The entire pipeline is driven by ENDPOINT_MANIFEST in config.py.
+Endpoint configuration lives in the individual Bruin asset files.
 To add, remove, or adjust an endpoint — edit the manifest, not this file.
 """
 

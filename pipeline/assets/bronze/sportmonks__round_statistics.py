@@ -8,6 +8,19 @@ depends:
   - bronze.sportmonks__seasons
 @bruin """
 
-from pipeline.helpers.sportmonks.asset import ingest
+ENDPOINTS = (
+    {
+        "table":    "sportmonks__round_statistics",
+        "path":     "/statistics/rounds/{round_id}",
+        "strategy": "round_based",
+        "delete":   "seasonal",
+        "includes": "type;participant",
+        "modes":    ["full", "incremental"],
+    },
+)
 
-ingest("sportmonks__round_statistics")
+
+if __name__ == "__main__":
+    from pipeline.helpers.sportmonks.asset import ingest
+
+    ingest(ENDPOINTS)

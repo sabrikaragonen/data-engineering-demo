@@ -1,22 +1,13 @@
-#!/usr/bin/env python3
-"""
-Predict match outcomes for upcoming fixtures (the "data science team").
-
-Fits a Poisson attack/defense goals model per league from completed matches
-in the gold layer, and writes win/draw/loss probabilities for every upcoming
-fixture in every league to bronze.datascience__match_predictions. Bruin then
-models the bronze data into silver + gold.
-
-Predictions are refreshed on every run for fixtures at least FREEZE_LEAD_DAYS
-days out (delete + insert, one row per fixture). Rows for fixtures closer than
-that are never touched, so the final pre-match prediction is frozen well
-before kickoff.
-
-Usage:
-  python pipeline/helpers/datascience/predict_match_outcomes.py
-  python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_dev
-  python pipeline/helpers/datascience/predict_match_outcomes.py --dry-run
-"""
+""" @bruin
+name: enrichment.match_predictions
+image: python:3.12
+secrets:
+  - key: warehouse
+depends:
+  - gold.dim_match_result
+  - gold.dim_team_side
+  - gold.fct_team_matches
+@bruin """
 
 import argparse
 import logging
@@ -26,6 +17,9 @@ from datetime import datetime, timedelta, timezone
 
 import duckdb
 from dotenv import load_dotenv
+
+from pipeline.helpers.table_migration import create_with_history
+from pipeline.helpers.warehouse_connection import current_database, ingestion_connection
 
 load_dotenv()
 
@@ -38,7 +32,7 @@ MODEL_VERSION = "poisson-v1"
 # A fixture is identified by its provider id *and* the provider that issued it:
 # the id spaces overlap in principle, and gold resolves its dimension joins on
 # the pair. Rows written before the contract carried _source were all
-# Sportmonks, which is what the one-off backfill in migrate_bronze() assumes.
+# Sportmonks, which is what the historical copy uses.
 LEGACY_SOURCE = "sportmonks"
 
 # Model parameters
@@ -59,8 +53,8 @@ FREEZE_LEAD_DAYS = 2
 # Provider ids are BIGINT: Highlightly fixture ids are ten digits and overflow
 # INTEGER. _source sits last so a fresh table matches a migrated one column for
 # column (ALTER TABLE ADD COLUMN appends).
-BRONZE_CREATE_SQL = """
-CREATE TABLE IF NOT EXISTS {db}.bronze.datascience__match_predictions (
+CREATE_SQL = """
+CREATE TABLE IF NOT EXISTS {db}.enrichment.match_predictions (
     match_id       BIGINT,
     league_id      BIGINT,
     season         VARCHAR,
@@ -216,28 +210,6 @@ def parse_kickoff(match_date, kick_off_time: str | None) -> datetime:
         return base  # unknown kick-off time: midnight on the match date
 
 
-def migrate_bronze(con, db: str) -> None:
-    """Bring a pre-existing bronze table up to the current contract, in place.
-
-    Predictions used to be Sportmonks-only and keyed on a bare provider id, so
-    a table created before that widening lacks _source and types the ids as
-    INTEGER. Both are fixed here rather than by a full refresh, because rows
-    for kicked-off fixtures are frozen history the model can never reproduce.
-    """
-    table = f"{db}.bronze.datascience__match_predictions"
-    types = {name: dtype for name, dtype, *_ in con.execute(f"DESCRIBE {table}").fetchall()}
-
-    if "_source" not in types:
-        con.execute(f"ALTER TABLE {table} ADD COLUMN _source VARCHAR")
-        con.execute(f"UPDATE {table} SET _source = ? WHERE _source IS NULL", [LEGACY_SOURCE])
-        log.info(f"Migrated bronze: added _source, backfilled existing rows to '{LEGACY_SOURCE}'")
-
-    for column in ("match_id", "league_id"):
-        if types.get(column) == "INTEGER":
-            con.execute(f"ALTER TABLE {table} ALTER COLUMN {column} TYPE BIGINT")
-            log.info(f"Migrated bronze: widened {column} to BIGINT")
-
-
 def run(con, db: str, dry_run: bool) -> None:
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     cutoff_date = now.date() + timedelta(days=FREEZE_LEAD_DAYS)
@@ -312,13 +284,13 @@ def run(con, db: str, dry_run: bool) -> None:
     con.execute("BEGIN TRANSACTION")
     for source, match_ids in match_ids_by_source.items():
         con.execute(
-            f"DELETE FROM {db}.bronze.datascience__match_predictions "
+            f"DELETE FROM {db}.enrichment.match_predictions "
             f"WHERE _source = ? AND match_id IN ({','.join('?' * len(match_ids))})",
             [source, *match_ids],
         )
     con.executemany(
         f"""
-        INSERT INTO {db}.bronze.datascience__match_predictions
+        INSERT INTO {db}.enrichment.match_predictions
             (match_id, league_id, season, round_number, match_name, kickoff_at,
              home_win_prob, draw_prob, away_win_prob, home_goals_exp, away_goals_exp,
              model_version, predicted_at, _source)
@@ -327,18 +299,21 @@ def run(con, db: str, dry_run: bool) -> None:
         to_insert,
     )
     con.execute("COMMIT")
-    log.info(f"Refreshed {len(to_insert)} predictions in bronze")
+    log.info(f"Refreshed {len(to_insert)} predictions")
+
+
+def ensure_output(con, db):
+    create_with_history(
+        con, "enrichment.match_predictions", CREATE_SQL.format(db=db),
+        "bronze.datascience__match_predictions", {"_source": f"'{LEGACY_SOURCE}'"},
+    )
 
 
 def ingest():
-    from ..warehouse_connection import current_database, ingestion_connection
-
     with ingestion_connection() as (warehouse, live, _):
         con = warehouse.client
         db = current_database(con)
-        con.execute("CREATE SCHEMA IF NOT EXISTS bronze")
-        con.execute(BRONZE_CREATE_SQL.format(db=db))
-        migrate_bronze(con, db)
+        ensure_output(con, db)
         if live and warehouse.type == "motherduck":
             run(con, db, dry_run=False)
 
@@ -346,15 +321,17 @@ def ingest():
 def main() -> None:
     parser = argparse.ArgumentParser(description="Predict upcoming match outcomes (Poisson)")
     parser.add_argument("--db",      default=DB_DEFAULT,  help="MotherDuck database name")
-    parser.add_argument("--dry-run", action="store_true", help="Fit and log predictions without writing to bronze")
+    parser.add_argument("--dry-run", action="store_true", help="Fit and log predictions without updating predictions")
     args = parser.parse_args()
 
     token = os.environ["MOTHERDUCK_TOKEN"]
     with duckdb.connect(f"md:{args.db}", config={"motherduck_token": token}) as con:
-        con.execute(BRONZE_CREATE_SQL.format(db=args.db))
-        migrate_bronze(con, args.db)
+        ensure_output(con, args.db)
         run(con, args.db, args.dry_run)
 
 
 if __name__ == "__main__":
-    main()
+    if "BRUIN_VARS" in os.environ:
+        ingest()
+    else:
+        main()

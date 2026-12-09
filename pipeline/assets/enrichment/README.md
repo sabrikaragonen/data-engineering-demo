@@ -1,13 +1,13 @@
 # Data science handover — match outcome predictions
 
-`predict_match_outcomes.py` plays the role of the group's data science team:
+`match_predictions.py` plays the role of the group's data science team:
 it fits a Poisson goals model per league from completed matches in the gold
 layer and hands over win/draw/loss probabilities for every upcoming fixture in
 every league. The handover lands in
-`bronze.datascience__match_predictions`, which is the contract downstream
-layers (Bruin silver/gold, #399) rely on.
+`enrichment.match_predictions`, which is the contract downstream
+gold fact reads.
 
-## Contract: `bronze.datascience__match_predictions`
+## Contract: `enrichment.match_predictions`
 
 One row per upcoming fixture, refreshed nightly until kickoff, frozen after.
 
@@ -53,7 +53,7 @@ Guarantees downstream can rely on:
   Liga, Liga MX, Süper Lig) entered gold on 2026-07-26 and were predicted that
   night against a contract that carried no `_source`; `fct_match_predictions`
   resolved its dimension joins as Sportmonks, every foreign key landed on `-1`
-  and the DQ gate failed. `_source` now travels with the ids through silver
+  and the DQ gate failed. `_source` now travels with the ids through enrichment
   into gold, which is what makes the join resolvable per provider.
 
   A table created before that change is migrated in place on the next run —
@@ -80,10 +80,10 @@ Per league, trained on completed matches from the last 730 days:
 
 ```bash
 # refresh predictions for all upcoming fixtures (default db: superligaen)
-python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_dev
+python -m pipeline.assets.enrichment.match_predictions --db superligaen_dev
 
 # fit and log without writing
-python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_dev --dry-run
+python -m pipeline.assets.enrichment.match_predictions --db superligaen_dev --dry-run
 ```
 
 The manual command uses `MOTHERDUCK_TOKEN` from the environment or the repo's

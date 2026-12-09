@@ -10,7 +10,7 @@ depends:
 - gold.dim_opponent_team
 - gold.dim_team
 - silver.fixture_participants
-- silver.match_predictions
+- enrichment.match_predictions
 columns:
 - name: date_sk
   checks:
@@ -65,7 +65,7 @@ custom_checks:
 
 -- Pre-match win/draw/loss probabilities at team-side grain: two rows per
 -- fixture, each from that team's perspective, mirroring fct_team_matches.
--- Predictions freeze two days out in bronze, so past rows never change here.
+-- Predictions freeze two days out, so past rows never change here.
 WITH participants AS (
     SELECT fixture_id, team_id, location, _source
     FROM silver.fixture_participants
@@ -99,7 +99,7 @@ src AS (
         CASE mt.location WHEN 'home' THEN s.away_goals_exp ELSE s.home_goals_exp END AS predicted_goals_conceded,
         s.model_version,
         s.predicted_at
-    FROM silver.match_predictions s
+    FROM enrichment.match_predictions s
     JOIN match_teams mt
         ON mt.fixture_id = s.match_id
        AND mt._source    = s._source

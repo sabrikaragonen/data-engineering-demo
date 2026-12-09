@@ -28,7 +28,7 @@ bruin run --environment motherduck --no-validation --workers 1 --full-refresh pi
 
 Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, run `python -m pipeline.helpers.sportmonks.run` or `python -m pipeline.helpers.highlightly.run` with the relevant scope, then run Bruin with `--var ingest=false` to use the loaded data.
 
-Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq assets run after the gold models they read. Set `GROQ_API_KEY` to enable match discussions.
+Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq assets run after the gold models they read. They write private output tables in `enrichment/`, and the final gold facts use those outputs. Set `GROQ_API_KEY` to enable match discussions.
 
 ## Run in GitHub Actions
 

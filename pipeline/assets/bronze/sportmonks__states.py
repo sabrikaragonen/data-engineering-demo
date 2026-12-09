@@ -5,6 +5,20 @@ secrets:
   - key: warehouse
 @bruin """
 
-from pipeline.helpers.sportmonks.asset import ingest
+ENDPOINTS = (
+    {
+        "table":    "sportmonks__states",
+        # Match state reference (Not Started, HT, FT, etc.)
+        "path":     "/states",
+        "strategy": "static",
+        "delete":   "global",
+        "includes": "",
+        "modes":    ["full", "incremental"],
+    },
+)
 
-ingest("sportmonks__states")
+
+if __name__ == "__main__":
+    from pipeline.helpers.sportmonks.asset import ingest
+
+    ingest(ENDPOINTS)

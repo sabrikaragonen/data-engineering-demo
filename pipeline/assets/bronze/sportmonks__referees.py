@@ -7,6 +7,19 @@ depends:
   - bronze.sportmonks__seasons
 @bruin """
 
-from pipeline.helpers.sportmonks.asset import ingest
+ENDPOINTS = (
+    {
+        "table":    "sportmonks__referees",
+        "path":     "/referees/seasons/{season_id}",
+        "strategy": "season_based",
+        "delete":   "seasonal",
+        "includes": "sport;country;statistics;nationality;city",
+        "modes":    ["full", "incremental"],
+    },
+)
 
-ingest("sportmonks__referees")
+
+if __name__ == "__main__":
+    from pipeline.helpers.sportmonks.asset import ingest
+
+    ingest(ENDPOINTS)

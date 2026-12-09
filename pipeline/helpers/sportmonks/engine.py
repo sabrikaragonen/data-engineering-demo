@@ -1,9 +1,7 @@
 """
 Metadata-driven ingestion engine for Sportmonks v3 bronze layer.
 
-Reads ENDPOINT_MANIFEST from config.py and dispatches each entry to the
-appropriate strategy handler.  No hard-coded loader functions exist here —
-adding an entry to the manifest is all that is needed to ingest a new endpoint.
+Dispatches an asset’s endpoint configuration to the appropriate strategy handler.
 
 Every table is loaded on every run (full and incremental).  The delete strategy
 in the manifest — not the run mode — controls the refresh granularity:
@@ -43,7 +41,7 @@ from .api import get_paginated
 from .config import (
     API_BASE,
     DATE_CHUNK_DAYS,
-    ENDPOINT_MANIFEST,
+    endpoint_manifest,
     FIRST_SEASON_YEAR,
     INCREMENTAL_DAYS_BACK,
     INCREMENTAL_DAYS_FORWARD,
@@ -232,9 +230,8 @@ def _handle_seasons_from_league(conn, entry: dict, ctx: _Context):
     ctx.all_seasons.sort(key=lambda season: season["starting_at"])
 
 
-def load_table(conn, table, mode):
+def load_table(conn, entry, mode):
     """Load one output using the upstream bronze tables as iteration state."""
-    entry = next(entry for entry in ENDPOINT_MANIFEST if entry["table"] == table and mode in entry["modes"])
     ctx = _Context()
     strategy = entry["strategy"]
     if strategy in {"season_based", "stage_based", "round_based"} or (strategy == "date_based" and mode == "full"):
@@ -516,9 +513,9 @@ _VALID_STRATEGIES = {
 }
 _REQUIRED_KEYS = {"table", "path", "strategy", "delete", "includes"}
 
-def _validate_manifest() -> None:
+def _validate_manifest(entries) -> None:
     errors = []
-    for i, entry in enumerate(ENDPOINT_MANIFEST):
+    for i, entry in enumerate(entries):
         missing = _REQUIRED_KEYS - entry.keys()
         if missing:
             errors.append(f"entry[{i}] ({entry.get('table', '?')}): missing keys {missing}")
@@ -557,7 +554,8 @@ def run(conn, mode: str = "incremental", tables: set = None,
             raise ValueError(f"unknown league ids {sorted(unknown)} — "
                              f"configured leagues: {LEAGUE_IDS}")
 
-    _validate_manifest()
+    entries = list(endpoint_manifest())
+    _validate_manifest(entries)
     log.info("=== %s LOAD START ===", mode.upper())
     if leagues:
         log.info("league scope: %s", leagues)
@@ -565,7 +563,7 @@ def run(conn, mode: str = "incremental", tables: set = None,
         log.info("season scope: %s", seasons)
 
     ctx = _Context(leagues=leagues, seasons=seasons)
-    active = [e for e in ENDPOINT_MANIFEST if mode in e.get("modes", ["full"])]
+    active = [e for e in entries if mode in e.get("modes", ["full"])]
     if tables:
         active = [e for e in active if e["table"] in tables]
 
