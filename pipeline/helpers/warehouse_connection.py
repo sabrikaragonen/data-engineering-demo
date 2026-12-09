@@ -2,6 +2,7 @@ import json
 import logging
 import os
 from contextlib import contextmanager
+from datetime import date
 from pathlib import Path
 
 from bruin import get_connection
@@ -50,3 +51,8 @@ def transaction(con):
     except BaseException:
         con.execute("ROLLBACK")
         raise
+
+
+
+def run_dates():
+    return date.fromisoformat(os.environ["BRUIN_START_DATE"]), date.fromisoformat(os.environ["BRUIN_END_DATE"])

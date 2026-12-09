@@ -1,5 +1,3 @@
-import os
-
 API_BASE      = "https://api.sportmonks.com/v3/football"
 CORE_API_BASE = "https://api.sportmonks.com/v3/core"
 
@@ -7,7 +5,6 @@ CORE_API_BASE = "https://api.sportmonks.com/v3/core"
 #   271 = Danish Superliga, 501 = Scottish Premiership
 # (play-off competitions 1659 / 513 are deliberately excluded)
 LEAGUE_IDS        = [271, 501]
-FIRST_SEASON_YEAR = 2010
 MAX_RETRIES       = 8
 REQUEST_TIMEOUT   = 120  # seconds per HTTP request
 PER_PAGE          = 25   # the API silently caps page size at 25 — asking for more
@@ -29,12 +26,6 @@ API_CALL_DELAY    = 0.3  # seconds between every API request
 RATE_WINDOW_SECONDS  = 3600
 RATE_LIMIT_FLOOR     = 3
 MAX_RATE_LIMIT_WAITS = 3    # hour-long waits tolerated per request before giving up
-INCREMENTAL_DAYS_BACK    = int(os.environ.get("INCREMENTAL_DAYS_BACK", 7))
-INCREMENTAL_DAYS_FORWARD = 60
-
-_PROJECT_ROOT   = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb")
-
 # ── Free-plan blocked endpoints (return HTTP 403) ──────────────────────────────
 # Do not add these to the manifest — they will always fail on the current plan:
 #   trends, xGFixture, pressure, expectedLineups, premiumOdds, inplayOdds,

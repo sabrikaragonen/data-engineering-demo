@@ -27,12 +27,11 @@ _API_KEY: str | None = None
 
 # Best known remaining quota. Seeded optimistically and corrected by the first
 # response; every later call trusts the header over the local estimate.
-_remaining: int = DAILY_CALL_BUDGET
-_calls_made: int = 0
+_remaining: int | None = None
 
 
 class BudgetExhausted(RuntimeError):
-    """Raised when the daily quota is spent. Not an error — the signal to stop."""
+    """The provider cannot complete the requested interval within its limits."""
 
 
 def _headers() -> dict:
@@ -42,29 +41,25 @@ def _headers() -> dict:
     return {"x-rapidapi-key": _API_KEY, "User-Agent": "data-engineering-demo"}
 
 
-def remaining() -> int:
+def _remaining_quota() -> int:
+    if _remaining is None:
+        return int(os.getenv("HIGHLIGHTLY_DAILY_BUDGET", DAILY_CALL_BUDGET))
     return _remaining
-
-
-def calls_made() -> int:
-    return _calls_made
 
 
 def budget_left() -> int:
     """Callable calls remaining before the reserve floor."""
-    return max(0, _remaining - BUDGET_RESERVE)
+    return max(0, _remaining_quota() - BUDGET_RESERVE)
 
 
 def _record_quota(response) -> None:
     global _remaining
     raw = response.headers.get("x-ratelimit-requests-remaining")
-    if raw is None:
-        _remaining -= 1
-        return
     try:
         _remaining = int(raw)
     except (TypeError, ValueError):
-        _remaining -= 1
+        _remaining = _remaining_quota() - 1
+
 
 
 def get(path: str, params: dict = None) -> dict | list:
@@ -73,9 +68,8 @@ def get(path: str, params: dict = None) -> dict | list:
     burning the last of the daily quota, so a caller can stop cleanly and
     resume tomorrow.
     """
-    global _calls_made
     if budget_left() <= 0:
-        raise BudgetExhausted(f"daily quota spent (remaining={_remaining})")
+        raise BudgetExhausted(f"daily quota spent (remaining={_remaining_quota()})")
 
     url = f"{API_BASE}{path}"
     for attempt in range(MAX_RETRIES):
@@ -87,14 +81,18 @@ def get(path: str, params: dict = None) -> dict | list:
             time.sleep(min(5 * 2 ** attempt, 60))
             continue
 
-        _calls_made += 1
         _record_quota(r)
 
         if r.status_code == 429:
-            # The daily cap surfaces as a 429 there is no waiting out — treat it
-            # as exhaustion rather than sleeping through the night.
-            log.warning("429 from %s — treating as daily quota exhaustion", path)
-            raise BudgetExhausted(f"429 on {path}")
+            try:
+                retry_after = int(r.headers.get("Retry-After", "0"))
+            except ValueError:
+                retry_after = 0
+            if 0 < retry_after <= 60 and budget_left() > 0 and attempt < MAX_RETRIES - 1:
+                log.warning("Rate limited on %s — retrying in %ss", path, retry_after)
+                time.sleep(retry_after)
+                continue
+            raise BudgetExhausted(f"Highlightly returned HTTP 429 on {path}")
         if r.status_code >= 500:
             wait = min(5 * 2 ** attempt, 60)
             log.warning("Server error %d — sleeping %ds (attempt %d/%d)",

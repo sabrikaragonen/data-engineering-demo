@@ -46,3 +46,4 @@ Thumbs.db
 logs/runs
 logs/*.log
 logs/queries
+logs/backfills/

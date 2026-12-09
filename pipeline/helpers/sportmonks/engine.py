@@ -1,51 +1,17 @@
-"""
-Metadata-driven ingestion engine for Sportmonks v3 bronze layer.
-
-Dispatches an asset’s endpoint configuration to the appropriate strategy handler.
-
-Every table is loaded on every run (full and incremental).  The delete strategy
-in the manifest — not the run mode — controls the refresh granularity:
-
-  global      → full truncate + reload the entire table
-  seasonal    → delete current season rows, reload; prior seasons untouched
-  date_window → delete rolling window rows, reload; other dates untouched
-
-The only behavioural difference between modes is scope for seasonal / date entries:
-  full        → seasonal entries cover ALL in-scope seasons;
-                date_based iterates 90-day chunks across every season's range
-  incremental → seasonal entries cover CURRENT season only;
-                date_based uses a rolling -7 / +60 day window around today
-
-Strategy handlers
------------------
-static              → single paginated call
-seasons_from_league → bootstrap: extracts seasons[] from league JSON;
-                      populates ctx.all_seasons + ctx.current_seasons
-season_based        → iterate each season_id (scope depends on mode)
-stage_based         → iterate each stage_id per season
-round_based         → iterate each round_id per season
-team_based          → iterate ALL historical team IDs (current load + DB);
-                      always covers every team regardless of run mode
-pair_based          → every unique (team1_id, team2_id) combination (H2H)
-date_based          → season-range chunks (full) or rolling window (incremental)
-"""
+"""Shared Sportmonks endpoint refreshes for a Bruin run window."""
 
 import json
 import logging
 from datetime import date, timedelta
 
-import duckdb
-import requests
-
 from .api import endpoint_params, get_paginated
 from .config import (
     API_BASE,
     DATE_CHUNK_DAYS,
-    INCREMENTAL_DAYS_BACK,
-    INCREMENTAL_DAYS_FORWARD,
     LEAGUE_IDS,
 )
 from ..bronze_schema import ensure_bronze_tables, insert_batch
+from ..warehouse_connection import run_dates
 
 log = logging.getLogger(__name__)
 
@@ -95,13 +61,8 @@ def prepare_tables(conn, entries) -> None:
             """)
 
 
-def _delete_scope(conn, table, condition="", params=(), league_ids=None):
-    filters = [condition] if condition else []
-    params = list(params)
-    if league_ids:
-        filters.append("_league_id IN (" + ",".join("?" for _ in league_ids) + ")")
-        params.extend(league_ids)
-    where = " WHERE " + " AND ".join(filters) if filters else ""
+def _delete_scope(conn, table, condition="", params=()):
+    where = f" WHERE {condition}" if condition else ""
     conn.execute(f"DELETE FROM bronze.{table}{where}", params)
 
 
@@ -119,98 +80,15 @@ def _date_chunks(start: date, end: date, days: int = DATE_CHUNK_DAYS):
         cursor += timedelta(days=days)
 
 
-def _merged_season_ranges(seasons: list) -> list:
-    """
-    Collapse the seasons' [starting_at, ending_at] ranges into a minimal set of
-    non-overlapping intervals.  With multiple leagues running in parallel
-    (Danish and Scottish seasons overlap almost entirely), this ensures each
-    calendar window is fetched from the date-range endpoint exactly once.
-    Gaps between intervals (summer breaks) are preserved, not spanned.
-    """
-    ranges = sorted(
-        (date.fromisoformat(s["starting_at"]), date.fromisoformat(s["ending_at"]))
-        for s in seasons
-    )
-    merged = []
-    for start, end in ranges:
-        if merged and start <= merged[-1][1] + timedelta(days=1):
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return merged
-
-
-def _all_team_ids(team_map: dict) -> set:
-    return {t["id"] for teams in team_map.values() for t in teams}
-
-
-def _ensure_team_ids(conn, ctx) -> set:
-    """
-    Team ids for entries that iterate or filter by team.
-
-    Normally seeded when the `teams` entry runs, but a scoped run (--tables
-    sportmonks__transfers) skips that entry, which would leave the set empty —
-    silently iterating no teams, or filtering every record away. Fall back to
-    whatever the DB already knows.
-    """
-    if not ctx.all_team_ids:
-        ctx.all_team_ids = _resolve_all_team_ids(conn, ctx.team_map)
-    return ctx.all_team_ids
-
-
-def _resolve_all_team_ids(conn, team_map: dict) -> set:
-    """
-    Return the union of team IDs from team_map (just-loaded seasons) and every
-    row already stored in bronze.sportmonks__teams (from previous runs).
-    This ensures that in incremental mode — where team_map only contains the
-    current season — team_based loaders still cover all historical teams and
-    don't wipe prior-season data from coaches / transfers / rivals / h2h.
-    """
-    ids = _all_team_ids(team_map)
-    try:
-        rows = conn.execute(
-            "SELECT DISTINCT id FROM bronze.sportmonks__teams"
-        ).fetchall()
-        ids |= {row[0] for row in rows}
-    except duckdb.CatalogException:
-        pass  # table not yet created on the very first run
-    return ids
-
-
-
+def _team_ids(conn):
+    return {row[0] for row in conn.execute("SELECT DISTINCT id FROM bronze.sportmonks__teams").fetchall()}
 
 
 def _base(entry: dict) -> str:
     return entry.get("base", API_BASE)
 
 
-# ── Context ────────────────────────────────────────────────────────────────────
-
-class _Context:
-    """Runtime state built up as the engine walks the manifest in order."""
-    def __init__(self, leagues: list = None, seasons: list = None):
-        self.league_scope: list = leagues or LEAGUE_IDS
-        # True when the run covers only a subset of the configured leagues —
-        # deletes on league-tagged tables must then be league-scoped so the
-        # out-of-scope leagues' rows survive the run.
-        self.league_subset: bool = set(self.league_scope) != set(LEAGUE_IDS)
-        self.season_scope: set = set(seasons) if seasons else None  # season names
-        self.all_seasons: list = []      # iterated seasons (>= FIRST_SEASON_YEAR, in scope)
-        self.current_seasons: list = []  # one current season PER league (is_current or latest)
-        self.season_league: dict = {}    # {season_id: league_id}
-        self.stage_map: dict = {}        # {season_id: [stage, ...]}
-        self.round_map: dict = {}        # {season_id: [round, ...]}
-        self.team_map: dict = {}         # {season_id: [team, ...]}  (mode-scoped)
-        self.all_team_ids: set = set()   # ALL historical team IDs (DB + current load)
-
-    def league_delete_scope(self) -> list:
-        """League ids to constrain deletes to — None means unscoped (all)."""
-        return self.league_scope if self.league_subset else None
-
-
-# ── Strategy handlers ──────────────────────────────────────────────────────────
-
-def _handle_static(conn, entry: dict, ctx: _Context) -> int:
+def _handle_static(conn, entry: dict) -> int:
     """
     Single paginated call — or one call per league in scope when the path
     contains a {league_id} placeholder (rows are then tagged with their
@@ -220,8 +98,8 @@ def _handle_static(conn, entry: dict, ctx: _Context) -> int:
     """
     total = 0
     if "{league_id}" in entry["path"]:
-        _delete_scope(conn, entry["table"], league_ids=ctx.league_delete_scope())
-        for league_id in ctx.league_scope:
+        _delete_scope(conn, entry["table"])
+        for league_id in LEAGUE_IDS:
             records = get_paginated(
                 entry["path"].format(league_id=league_id), endpoint_params(entry), _base(entry)
             )
@@ -238,78 +116,62 @@ def _handle_static(conn, entry: dict, ctx: _Context) -> int:
     return total
 
 
-def _season_context(ctx, league_id, seasons):
-    ctx.season_league.update({season["id"]: league_id for season in seasons})
-    scoped = [season for season in seasons if not ctx.season_scope or season["name"] in ctx.season_scope]
-    current = [season for season in scoped if season.get("is_current")]
-    if seasons and not current and not ctx.season_scope:
-        current = [max(seasons, key=lambda season: season["starting_at"])]
-    ctx.all_seasons.extend(scoped)
-    ctx.current_seasons.extend(current)
-
-
-def load_table(conn, entry, mode):
-    """Load one output using the upstream bronze tables as iteration state."""
-    ctx = _Context()
+def load_table(conn, entry):
+    """Dispatch one output with the interval supplied by Bruin."""
     strategy = entry["strategy"]
-    if strategy in {"season_based", "stage_based", "round_based"} or (strategy == "date_based" and mode == "full"):
-        for league_id in ctx.league_scope:
-            rows = conn.execute(
-                "SELECT raw_json FROM bronze.sportmonks__seasons WHERE _league_id = ? ORDER BY raw_json->>'starting_at'",
-                [league_id],
-            ).fetchall()
-            if not rows:
-                raise ValueError(f"No Sportmonks seasons for league {league_id}; run the seasons asset first")
-            _season_context(ctx, league_id, [json.loads(raw) for (raw,) in rows])
-        ctx.all_seasons.sort(key=lambda season: season["starting_at"])
-
-    if strategy in {"stage_based", "round_based"}:
-        parent, season_map = (
-            ("sportmonks__stages", ctx.stage_map) if strategy == "stage_based"
-            else ("sportmonks__rounds", ctx.round_map)
-        )
-        for season_id, identifier in conn.execute(f"SELECT DISTINCT _season_id, id FROM bronze.{parent}").fetchall():
-            season_map.setdefault(season_id, []).append({"id": identifier})
-
-    _dispatch(conn, entry, ctx, mode)
+    if strategy == "static":
+        _handle_static(conn, entry)
+    elif strategy == "team_based":
+        _handle_team_based(conn, entry)
+    else:
+        start, end = run_dates()
+        if strategy == "date_based":
+            for from_date, to_date in _date_chunks(start, end, entry.get("chunk_days", DATE_CHUNK_DAYS)):
+                _fetch_date_window(conn, entry, from_date, to_date)
+        else:
+            _handle_season_based(conn, entry, start, end)
 
 
-def _season_paths(entry, season_id, ctx):
+def _season_paths(conn, entry, season_id):
     strategy = entry["strategy"]
     if strategy == "season_based":
         return [entry["path"].format(season_id=season_id)]
 
-    if strategy == "stage_based":
-        entity, stored = "stage", ctx.stage_map
-    else:
-        entity, stored = "round", ctx.round_map
-    parents = stored.get(season_id)
-    if not parents:
-        parents = get_paginated(f"/{entity}s/seasons/{season_id}", base=API_BASE)
-    return [entry["path"].format(**{f"{entity}_id": parent["id"]}) for parent in parents]
+    entity = "stage" if strategy == "stage_based" else "round"
+    parent_ids = conn.execute(
+        f"SELECT DISTINCT id FROM bronze.sportmonks__{entity}s WHERE _season_id = ? ORDER BY id",
+        [season_id],
+    ).fetchall()
+    return [entry["path"].format(**{f"{entity}_id": identifier}) for (identifier,) in parent_ids]
 
 
-def _handle_season_based(conn, entry, seasons, ctx):
-    by_season = {}
-    for season in seasons:
-        season_id = season["id"]
+def _handle_season_based(conn, entry, start, end):
+    seasons = conn.execute(
+        """
+        SELECT id, _league_id, raw_json->>'name' AS name
+        FROM bronze.sportmonks__seasons
+        WHERE _league_id IN (SELECT unnest(?))
+          AND (raw_json->>'starting_at')::DATE <= ?
+          AND (raw_json->>'ending_at')::DATE >= ?
+        ORDER BY (raw_json->>'starting_at'), id
+        """,
+        [LEAGUE_IDS, end, start],
+    ).fetchall()
+    for season_id, league_id, season_name in seasons:
         records = {}
-        for path in _season_paths(entry, season_id, ctx):
+        for path in _season_paths(conn, entry, season_id):
             for record in get_paginated(path, endpoint_params(entry), _base(entry)):
                 records.setdefault(record["id"], record)
 
-        # Replace the selected season even when a successful response is empty.
         _delete_scope(conn, entry["table"], "_season_id = ?", [season_id])
-        rows = _rows(records.values(), season_id=season_id, league_id=ctx.season_league[season_id])
+        rows = _rows(records.values(), season_id=season_id, league_id=league_id)
         insert_batch(conn, entry["table"], rows)
-        by_season[season_id] = list(records.values())
-        log.info("%-46s %-12s %d rows", entry["table"] + ":", season["name"], len(rows))
-    return by_season
+        log.info("%s %s: %d rows", entry["table"], season_name, len(rows))
 
 
-def _handle_team_based(conn, entry: dict, ctx: _Context) -> int:
+def _handle_team_based(conn, entry: dict) -> int:
     """Iterate all unique team IDs across every season; deduplicates entities."""
-    team_ids = _ensure_team_ids(conn, ctx)
+    team_ids = _team_ids(conn)
     date_field = entry.get("date_field")
     _delete_scope(conn, entry["table"])
     rows, seen = [], set()
@@ -333,8 +195,7 @@ def _handle_team_based(conn, entry: dict, ctx: _Context) -> int:
 
 
 
-def _fetch_date_window(conn, entry: dict, ctx: _Context,
-                       from_date: str, to_date: str) -> int:
+def _fetch_date_window(conn, entry: dict, from_date: str, to_date: str) -> int:
     """
     Fetch one date window and upsert.  Behaviour is controlled by optional
     manifest keys:
@@ -348,32 +209,22 @@ def _fetch_date_window(conn, entry: dict, ctx: _Context,
       date_field    (str, default "starting_at") — field to store as _fixture_date
     Returns 400 from the API if the window is empty — treated as zero rows.
     """
-    try:
-        records = get_paginated(
-            entry["path"].format(from_date=from_date, to_date=to_date),
-            endpoint_params(entry),
-            _base(entry),
-        )
-    except requests.HTTPError as exc:
-        if exc.response is not None and exc.response.status_code in (400, 422):
-            # 400: paged past last page (normal stop signal)
-            # 422: API rejects the date range (e.g. transfers endpoint has limited history)
-            if exc.response.status_code == 422:
-                log.warning("%-46s %s → %s  skipped (422 — date range not supported by API)",
-                            entry["table"] + ":", from_date, to_date)
-            return 0
-        raise
+    records = get_paginated(
+        entry["path"].format(from_date=from_date, to_date=to_date),
+        endpoint_params(entry),
+        _base(entry),
+    )
 
     league_filter = entry.get("league_filter", True)
     team_filter   = entry.get("team_filter", False)
     date_field    = entry.get("date_field", "starting_at")
 
     if league_filter:
-        kept = [f for f in records if f.get("league_id") in ctx.league_scope]
+        kept = [f for f in records if f.get("league_id") in LEAGUE_IDS]
     else:
         kept = records
     if team_filter:
-        team_ids = _ensure_team_ids(conn, ctx)
+        team_ids = _team_ids(conn)
         kept = [f for f in kept
                 if f.get("from_team_id") in team_ids or f.get("to_team_id") in team_ids]
 
@@ -384,7 +235,7 @@ def _fetch_date_window(conn, entry: dict, ctx: _Context,
         for f in kept
     ]
     _delete_scope(conn, entry["table"], "_fixture_date BETWEEN ? AND ?",
-                  [from_date, to_date], ctx.league_delete_scope())
+                  [from_date, to_date])
     insert_batch(conn, entry["table"], rows)
     filtered = len(records) - len(kept)
     if team_filter:
@@ -397,68 +248,3 @@ def _fetch_date_window(conn, entry: dict, ctx: _Context,
         log.info("%-46s %s → %s  %d rows",
                  entry["table"] + ":", from_date, to_date, len(rows))
     return len(rows)
-
-
-def _handle_date_based_full(conn, entry: dict, ctx: _Context) -> int:
-    """
-    Full load: iterate 90-day chunks across the merged season date ranges.
-    Ranges are merged across all leagues (see _merged_season_ranges) — each
-    window returns every league's records in one call and is filtered
-    client-side, so per-league iteration would only duplicate API traffic.
-    """
-    total = 0
-    for start, end in _merged_season_ranges(ctx.all_seasons):
-        for from_date, to_date in _date_chunks(start, end):
-            total += _fetch_date_window(conn, entry, ctx, from_date, to_date)
-    log.info("%-46s full load complete: %d rows", entry["table"] + ":", total)
-    return total
-
-
-def _handle_date_based_incremental(conn, entry: dict, ctx: _Context) -> int:
-    """Incremental load: delete-and-reload a rolling past+future window."""
-    days_back    = entry.get("days_back",    INCREMENTAL_DAYS_BACK)
-    days_forward = entry.get("days_forward", INCREMENTAL_DAYS_FORWARD)
-    from_date = (date.today() - timedelta(days=days_back)).isoformat()
-    to_date   = (date.today() + timedelta(days=days_forward)).isoformat()
-    n = _fetch_date_window(conn, entry, ctx, from_date, to_date)
-    log.info("%-46s incremental: %d rows (%s → %s)",
-             entry["table"] + ":", n, from_date, to_date)
-    return n
-
-
-# ── Dispatch ───────────────────────────────────────────────────────────────────
-
-def _dispatch(conn, entry: dict, ctx: _Context, mode: str) -> None:
-    strategy = entry["strategy"]
-    # Seasonal entries use all seasons in full mode, current season(s) in incremental
-    seasons = ctx.all_seasons if mode == "full" else ctx.current_seasons
-
-    if strategy == "static":
-        _handle_static(conn, entry, ctx)
-
-    elif strategy in {"season_based", "stage_based", "round_based"}:
-        result = _handle_season_based(conn, entry, seasons, ctx)
-        # Update context maps for entries that drive downstream iteration
-        key = entry.get("context_key")
-        if key == "stage_map":
-            ctx.stage_map.update(result)
-        elif key == "round_map":
-            ctx.round_map.update(result)
-        elif key == "team_map":
-            ctx.team_map.update(result)
-            # Supplement with every team ID ever stored in the DB so that
-            # team_based entries (coaches, transfers, rivals, h2h) cover all
-            # historical teams even when running in incremental mode.
-            ctx.all_team_ids = _resolve_all_team_ids(conn, ctx.team_map)
-
-    elif strategy == "team_based":
-        _handle_team_based(conn, entry, ctx)
-
-    elif strategy == "date_based":
-        if mode == "full":
-            _handle_date_based_full(conn, entry, ctx)
-        else:
-            _handle_date_based_incremental(conn, entry, ctx)
-
-    else:
-        log.warning("Unknown strategy %r for %s — skipped", strategy, entry["table"])

@@ -5,10 +5,12 @@ on:
     - cron: "0 23 * * *"
   workflow_dispatch:
     inputs:
-      full_refresh:
-        description: Load historical data
-        type: boolean
-        default: false
+      start_date:
+        description: First date for a manual backfill (YYYY-MM-DD)
+        type: string
+      end_date:
+        description: Last date for a manual backfill (YYYY-MM-DD)
+        type: string
 
 permissions:
   contents: read
@@ -27,6 +29,7 @@ jobs:
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
       SPORTMONKS_API_KEY: ${{ secrets.SPORTMONKS_API_KEY }}
       HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
+      HIGHLIGHTLY_DAILY_BUDGET: ${{ vars.HIGHLIGHTLY_DAILY_BUDGET || '100' }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
       - uses: actions/checkout@v5
@@ -39,7 +42,8 @@ jobs:
           token: ${{ github.token }}
       - name: Configure MotherDuck and run Bruin
         env:
-          FULL_REFRESH: ${{ inputs.full_refresh }}
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
         run: |
           python - <<'PY'
           import json
@@ -61,8 +65,14 @@ jobs:
           Path(".bruin.yml").write_text(json.dumps(settings))
           PY
           args=(--no-validation --workers 1)
-          if [[ "$FULL_REFRESH" == "true" ]]; then
-            args+=(--full-refresh)
+          if [[ -n "$START_DATE" || -n "$END_DATE" ]]; then
+            if [[ -z "$START_DATE" || -z "$END_DATE" ]]; then
+              echo "Set both start_date and end_date for a manual backfill." >&2
+              exit 1
+            fi
+            args+=(--start-date "$START_DATE" --end-date "$END_DATE 23:59:59")
+          else
+            args+=(--apply-interval-modifiers)
           fi
           bruin run "${args[@]}" pipeline
       - name: Refresh dashboard share

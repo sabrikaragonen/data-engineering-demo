@@ -1,6 +1,9 @@
 """ @bruin
 name: bronze.sportmonks__transfers
 image: python:3.12
+interval_modifiers:
+  start: -20d
+  end: 8d
 secrets:
   - key: warehouse
 depends:
@@ -31,7 +34,6 @@ FULL_ENDPOINT = {
     "delete":     "global",
     "includes":   "player;fromTeam;toTeam;type;position;detailedPosition",
     "date_field": "date",
-    "modes":      ["full"],
 }
 
 INCREMENTAL_ENDPOINT = {
@@ -51,9 +53,7 @@ INCREMENTAL_ENDPOINT = {
     "date_field":   "date",
     "league_filter": False,   # transfers carry no league_id
     "team_filter":   True,    # keep moves involving an in-scope team
-    "days_back":     21,
-    "days_forward":  7,
-    "modes":        ["incremental"],
+    "chunk_days":    28,
 }
 
 
@@ -64,7 +64,7 @@ def main():
         if live:
             require_key("SPORTMONKS_API_KEY")
             with transaction(conn):
-                load_table(conn, FULL_ENDPOINT if full else INCREMENTAL_ENDPOINT, "full" if full else "incremental")
+                load_table(conn, FULL_ENDPOINT if full else INCREMENTAL_ENDPOINT)
 
 
 if __name__ == "__main__":

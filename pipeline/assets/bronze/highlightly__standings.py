@@ -1,22 +1,24 @@
 """ @bruin
 name: bronze.highlightly__standings
 image: python:3.12
+interval_modifiers:
+  start: -6d
+  end: 1d
 secrets:
   - key: warehouse
 @bruin """
 
 import logging
 import json
-from datetime import date, timedelta
 
 import requests
 
 from pipeline.helpers.bronze_schema import ensure_bronze_tables, insert_batch
 from pipeline.helpers.highlightly import api
 from pipeline.helpers.highlightly.api import BudgetExhausted
-from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, transaction
+from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, run_dates, transaction
 from pipeline.helpers.highlightly.config import (
-    LEAGUES, STANDINGS_TABLE, seasons_covering, seasons_in_scope,
+    LEAGUES, STANDINGS_TABLE, seasons_covering,
 )
 
 log = logging.getLogger(__name__)
@@ -61,17 +63,16 @@ def refresh_standings(conn, league_id: int, season: int) -> int:
 
 
 def main():
-    with ingestion_connection() as (warehouse, live, full):
+    with ingestion_connection() as (warehouse, live, _):
         conn = warehouse.client
         ensure_bronze_tables(conn, [STANDINGS_TABLE])
         if not live:
             return
 
         require_key("HIGHLIGHTLY_API_KEY")
-        today = date.today()
-        start = today - timedelta(days=7)
+        start, end = run_dates()
         scopes = {
-            league_id: seasons_in_scope(league_id, today) if full else seasons_covering(league_id, start, today)
+            league_id: seasons_covering(league_id, start, end)
             for league_id in LEAGUES
         }
         try:
@@ -79,7 +80,8 @@ def main():
                 for season in seasons:
                     refresh_standings(conn, league_id, season)
         except BudgetExhausted as exc:
-            log.warning("daily quota exhausted: %s", exc)
+            log.error("daily quota exhausted: %s", exc)
+            raise
 
 
 if __name__ == "__main__":

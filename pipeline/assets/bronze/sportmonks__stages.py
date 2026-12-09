@@ -17,19 +17,17 @@ ENDPOINT = {
     "delete":      "seasonal",
     "includes":    "league;season;type;rounds;currentRound;topscorers;statistics",
     # stage_map built here is consumed by stage_topscorers / stage_statistics below
-    "context_key": "stage_map",
-    "modes":       ["full", "incremental"],
 }
 
 
 def main():
-    with ingestion_connection() as (warehouse, live, full):
+    with ingestion_connection() as (warehouse, live, _):
         conn = warehouse.client
         prepare_tables(conn, (ENDPOINT,))
         if live:
             require_key("SPORTMONKS_API_KEY")
             with transaction(conn):
-                load_table(conn, ENDPOINT, "full" if full else "incremental")
+                load_table(conn, ENDPOINT)
 
 
 if __name__ == "__main__":

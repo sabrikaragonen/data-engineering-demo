@@ -45,16 +45,19 @@ def insert_batch(
 
 
 def raw_json_rows(records):
-    """Encode API records with the common bronze schema for Bruin materialization."""
+    return bronze_arrow_table([(record["id"], record, None, None, None) for record in records])
+
+
+def bronze_arrow_table(rows):
+    """Encode provider payloads for native Bruin materialization."""
     import pyarrow as pa
 
     loaded_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    size = len(records)
     return pa.table({
-        "id": pa.array([record["id"] for record in records], type=pa.int64()),
-        "raw_json": pa.array([json.dumps(record) for record in records], type=pa.string()),
-        "_season_id": pa.nulls(size, pa.int32()),
-        "_fixture_date": pa.nulls(size, pa.date32()),
-        "_league_id": pa.nulls(size, pa.int32()),
-        "_ingested_at": pa.array([loaded_at] * size, type=pa.timestamp("us")),
+        "id": pa.array([row[0] for row in rows], type=pa.int64()),
+        "raw_json": pa.array([json.dumps(row[1]) for row in rows], type=pa.string()),
+        "_season_id": pa.array([row[2] for row in rows], type=pa.int32()),
+        "_fixture_date": pa.array([row[3] for row in rows], type=pa.date32()),
+        "_league_id": pa.array([row[4] for row in rows], type=pa.int32()),
+        "_ingested_at": pa.array([loaded_at] * len(rows), type=pa.timestamp("us")),
     })

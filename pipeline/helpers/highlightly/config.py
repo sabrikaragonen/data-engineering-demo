@@ -1,4 +1,3 @@
-import os
 from datetime import date
 
 API_BASE = "https://soccer.highlightly.net"
@@ -40,7 +39,7 @@ PAGE_LIMIT = 100
 # this is the fallback when no header is present. A paid key reports its own
 # larger limit through the same header, so a big backfill run needs no config
 # change here.
-DAILY_CALL_BUDGET = int(os.environ.get("HIGHLIGHTLY_DAILY_BUDGET", 100))
+DAILY_CALL_BUDGET = 100
 
 # Stop this far short of zero so a failed run never leaves the next one unable
 # to make even its bootstrap calls.
@@ -50,22 +49,8 @@ MAX_RETRIES     = 5
 REQUEST_TIMEOUT = 60
 API_CALL_DELAY  = 0.2  # polite spacing; the constraint is the daily cap, not rate
 
-# Match states that carry events and statistics worth a detail call. Everything
-# else (Not started, Cancelled, Postponed) has nothing extra to fetch, so
-# spending budget on it would be waste.
-FINISHED_STATES = (
-    "Finished",
-    "Finished after extra time",
-    "Finished after penalties",
-)
-
-MATCHES_TABLE   = "highlightly__matches"
-DETAILS_TABLE   = "highlightly__match_details"
+MATCHES_TABLE = "highlightly__matches"
 STANDINGS_TABLE = "highlightly__standings"
-ALL_TABLES      = [MATCHES_TABLE, DETAILS_TABLE, STANDINGS_TABLE]
-
-_PROJECT_ROOT   = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb")
 
 
 def season_of(day: date) -> int:
@@ -75,14 +60,6 @@ def season_of(day: date) -> int:
     previous label (March 2026 is season=2025 in both leagues).
     """
     return day.year if day.month >= SEASON_BOUNDARY_MONTH else day.year - 1
-
-
-def current_season(today: date = None) -> int:
-    return season_of(today or date.today())
-
-
-def seasons_in_scope(league_id: int, today: date = None) -> list[int]:
-    return list(range(LEAGUES[league_id]["first_season"], current_season(today) + 1))
 
 
 def seasons_covering(league_id: int, from_date: date, to_date: date) -> list[int]:

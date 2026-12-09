@@ -1,10 +1,11 @@
 """ @bruin
 name: bronze.sportmonks__fixtures
 image: python:3.12
+interval_modifiers:
+  start: -6d
+  end: 61d
 secrets:
   - key: warehouse
-depends:
-  - bronze.sportmonks__seasons
 @bruin """
 
 from pipeline.helpers.sportmonks.engine import load_table, prepare_tables
@@ -42,18 +43,17 @@ ENDPOINT = {
         # trends, odds, premiumOdds, inplayOdds, prematchNews,
         # postmatchNews, predictions, ballCoordinates
     ),
-    "modes":    ["full", "incremental"],
 }
 
 
 def main():
-    with ingestion_connection() as (warehouse, live, full):
+    with ingestion_connection() as (warehouse, live, _):
         conn = warehouse.client
         prepare_tables(conn, (ENDPOINT,))
         if live:
             require_key("SPORTMONKS_API_KEY")
             with transaction(conn):
-                load_table(conn, ENDPOINT, "full" if full else "incremental")
+                load_table(conn, ENDPOINT)
 
 
 if __name__ == "__main__":

@@ -40,7 +40,6 @@ ENDPOINT = {
     # 320 = Denmark, 1161 = Scotland (Scotland currently has 0 regions
     # in the core data, but keep it in the filter for when that changes).
     "extra_params": {"filters": "regionCountries:320,1161"},
-    "modes":        ["full", "incremental"],
 }
 
 

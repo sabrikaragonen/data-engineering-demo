@@ -16,18 +16,17 @@ ENDPOINT = {
     "strategy": "season_based",
     "delete":   "seasonal",
     "includes": "country;city",
-    "modes":    ["full", "incremental"],
 }
 
 
 def main():
-    with ingestion_connection() as (warehouse, live, full):
+    with ingestion_connection() as (warehouse, live, _):
         conn = warehouse.client
         prepare_tables(conn, (ENDPOINT,))
         if live:
             require_key("SPORTMONKS_API_KEY")
             with transaction(conn):
-                load_table(conn, ENDPOINT, "full" if full else "incremental")
+                load_table(conn, ENDPOINT)
 
 
 if __name__ == "__main__":

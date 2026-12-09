@@ -37,7 +37,6 @@ ENDPOINT = {
     "strategy": "static",
     "delete":   "global",
     "includes": "",
-    "modes":    ["full", "incremental"],
 }
 
 
