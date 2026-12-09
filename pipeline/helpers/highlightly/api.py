@@ -18,7 +18,6 @@ from .config import (
     BUDGET_RESERVE,
     DAILY_CALL_BUDGET,
     MAX_RETRIES,
-    PAGE_LIMIT,
     REQUEST_TIMEOUT,
 )
 
@@ -110,7 +109,7 @@ def get(path: str, params: dict = None) -> dict | list:
     raise RuntimeError(f"Max retries ({MAX_RETRIES}) exceeded for {url}")
 
 
-def _rows(payload) -> list:
+def response_rows(payload) -> list:
     """
     List endpoints answer {data, plan, pagination}; /matches/{id} answers a bare
     list. Normalise both to a list of records.
@@ -121,60 +120,3 @@ def _rows(payload) -> list:
             return [payload]
         return data if isinstance(data, list) else [data]
     return payload or []
-
-
-def get_match_list(league_id: int, season: int) -> list:
-    """
-    Every match in a season, paginated. ~340-380 matches -> 4 calls.
-
-    BudgetExhausted mid-pagination propagates to the caller — the partial list
-    is discarded and the season's existing bronze rows stay untouched, so an
-    underfunded run never leaves a season half-listed.
-    """
-    out, offset = [], 0
-    while True:
-        payload = get("/matches", {
-            "leagueId": league_id,
-            "season": season,
-            "limit": PAGE_LIMIT,
-            "offset": offset,
-        })
-        batch = _rows(payload)
-        out.extend(batch)
-        total = (payload.get("pagination") or {}).get("totalCount") if isinstance(payload, dict) else None
-        offset += PAGE_LIMIT
-        if not batch or (total is not None and offset >= total) or len(batch) < PAGE_LIMIT:
-            break
-    log.info("league %s season %s: %d matches listed", league_id, season, len(out))
-    return out
-
-
-def get_match_detail(match_id: int) -> dict | None:
-    """
-    The bundled payload for one match — events, statistics, venue and referee in
-    a single call. This is why detail is one call per match rather than four.
-    """
-    rows = _rows(get(f"/matches/{match_id}"))
-    return rows[0] if rows else None
-
-
-def get_standings(league_id: int, season: int) -> list:
-    """
-    Standings groups for a season (Liga MX answers two: Apertura and Clausura).
-    The response is a {groups, league} envelope, NOT the usual {data, ...} one;
-    unwrap it so bronze gets one row per group and the group name (e.g.
-    "Liga MX: Apertura") survives at the top level of raw_json.
-    A season with no table yet (fixtures published, nothing played) may answer
-    4xx — that is absence of data, not an error.
-    """
-    try:
-        payload = get("/standings", {"leagueId": league_id, "season": season})
-        if isinstance(payload, dict) and "groups" in payload:
-            return payload["groups"] or []
-        return _rows(payload)
-    except requests.HTTPError as exc:
-        if exc.response is not None and 400 <= exc.response.status_code < 500:
-            log.info("league %s season %s: no standings available (%d)",
-                     league_id, season, exc.response.status_code)
-            return []
-        raise

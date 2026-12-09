@@ -5,6 +5,9 @@ secrets:
   - key: warehouse
 @bruin """
 
+from pipeline.helpers.sportmonks.engine import load_table, prepare_tables
+from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, transaction
+
 ENDPOINT = {
     "table":    "sportmonks__league",
     # {league_id} → engine loops over LEAGUE_IDS, one call per league
@@ -16,7 +19,15 @@ ENDPOINT = {
 }
 
 
-if __name__ == "__main__":
-    from pipeline.helpers.sportmonks.engine import refresh_asset
+def main():
+    with ingestion_connection() as (warehouse, live, full):
+        conn = warehouse.client
+        prepare_tables(conn, (ENDPOINT,))
+        if live:
+            require_key("SPORTMONKS_API_KEY")
+            with transaction(conn):
+                load_table(conn, ENDPOINT, "full" if full else "incremental")
 
-    refresh_asset(ENDPOINT)
+
+if __name__ == "__main__":
+    main()

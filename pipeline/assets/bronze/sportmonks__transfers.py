@@ -7,6 +7,9 @@ depends:
   - bronze.sportmonks__teams
 @bruin """
 
+from pipeline.helpers.sportmonks.engine import load_table, prepare_tables
+from pipeline.helpers.warehouse_connection import ingestion_connection, require_key, transaction
+
 FULL_ENDPOINT = {
     # Incoming + outgoing transfers per in-scope team. The endpoint returns
     # both directions; derive direction downstream by comparing
@@ -54,7 +57,15 @@ INCREMENTAL_ENDPOINT = {
 }
 
 
-if __name__ == "__main__":
-    from pipeline.helpers.sportmonks.engine import refresh_asset
+def main():
+    with ingestion_connection() as (warehouse, live, full):
+        conn = warehouse.client
+        prepare_tables(conn, (FULL_ENDPOINT, INCREMENTAL_ENDPOINT))
+        if live:
+            require_key("SPORTMONKS_API_KEY")
+            with transaction(conn):
+                load_table(conn, FULL_ENDPOINT if full else INCREMENTAL_ENDPOINT, "full" if full else "incremental")
 
-    refresh_asset(INCREMENTAL_ENDPOINT, full_endpoint=FULL_ENDPOINT)
+
+if __name__ == "__main__":
+    main()

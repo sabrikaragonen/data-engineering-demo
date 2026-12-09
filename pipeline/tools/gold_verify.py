@@ -7,10 +7,10 @@ with evidence, not confidence.
 
 Workflow:
 
-    python pipeline/helpers/warehouse/pull_from_prod.py            # local gold == prod gold
-    python pipeline/helpers/gold_verify.py snapshot      # freeze that as gold_baseline
+    python pipeline/tools/pull_from_prod.py            # local gold == prod gold
+    python pipeline/tools/gold_verify.py snapshot      # freeze that as gold_baseline
     bruin run --no-validation --workers 1 --var ingest=false --only main pipeline
-    python pipeline/helpers/gold_verify.py diff          # what actually changed?
+    python pipeline/tools/gold_verify.py diff          # what actually changed?
 
 `diff` exits 1 when anything differs, so it can gate a PR. A refactor that is
 meant to change nothing should print "IDENTICAL" for every relation; a change
@@ -27,8 +27,8 @@ Checks per relation:
                           exist (checked on the candidate alone)
 
 Usage:
-    python pipeline/helpers/gold_verify.py snapshot [--db PATH]
-    python pipeline/helpers/gold_verify.py diff [--db PATH] [--only TABLE ...] [--samples N]
+    python pipeline/tools/gold_verify.py snapshot [--db PATH]
+    python pipeline/tools/gold_verify.py diff [--db PATH] [--only TABLE ...] [--samples N]
 """
 
 import argparse

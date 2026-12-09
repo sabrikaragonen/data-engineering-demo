@@ -5,10 +5,10 @@ Discovers all schemas and tables dynamically from the local file.
 Nukes the target schemas before uploading.
 
 Usage:
-  python pipeline/helpers/warehouse/push_to_prod.py --confirm                        # → superligaen (prod), all schemas
-  python pipeline/helpers/warehouse/push_to_prod.py --confirm --db superligaen_dev   # → different target db
-  python pipeline/helpers/warehouse/push_to_prod.py --confirm --schema gold           # → only the gold schema
-  python pipeline/helpers/warehouse/push_to_prod.py --confirm --schema gold silver    # → gold and silver only
+  python pipeline/tools/push_to_prod.py --confirm                        # → superligaen (prod), all schemas
+  python pipeline/tools/push_to_prod.py --confirm --db superligaen_dev   # → different target db
+  python pipeline/tools/push_to_prod.py --confirm --schema gold           # → only the gold schema
+  python pipeline/tools/push_to_prod.py --confirm --schema gold silver    # → gold and silver only
 
 --confirm is required to prevent accidental overwrites. Without it the script
 prints what it would do and exits.
@@ -27,7 +27,7 @@ load_dotenv()
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger(__name__)
 
-_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 SKIP_SCHEMAS = {"information_schema", "pg_catalog", "main"}
 

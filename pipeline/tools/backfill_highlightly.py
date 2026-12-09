@@ -3,12 +3,12 @@ Highlightly bronze ingestion entry point (see config.LEAGUES for the roster).
 
 Usage
 -----
-  python -m pipeline.helpers.highlightly.run --days-back 7                                 # rolling window
-  python -m pipeline.helpers.highlightly.run --from-date 2024-07-01 --to-date 2024-12-31   # seed a window
-  python -m pipeline.helpers.highlightly.run --seasons 2024                                # a whole season
-  python -m pipeline.helpers.highlightly.run --leagues 119924                              # one league only
-  python -m pipeline.helpers.highlightly.run --details-limit 20                            # cap detail calls
-  python -m pipeline.helpers.highlightly.run --db md:superligaen                           # target MotherDuck
+  python -m pipeline.tools.backfill_highlightly --days-back 7                                 # rolling window
+  python -m pipeline.tools.backfill_highlightly --from-date 2024-07-01 --to-date 2024-12-31   # seed a window
+  python -m pipeline.tools.backfill_highlightly --seasons 2024                                # a whole season
+  python -m pipeline.tools.backfill_highlightly --leagues 119924                              # one league only
+  python -m pipeline.tools.backfill_highlightly --details-limit 20                            # cap detail calls
+  python -m pipeline.tools.backfill_highlightly --db md:superligaen                           # target MotherDuck
 
 Scoping
 -------
@@ -49,15 +49,24 @@ import argparse
 import logging
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+
+import duckdb
 
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
 
-from . import engine
-from .config import LEAGUES
-from .db import connect, ensure_schema
+from pipeline.assets.bronze.highlightly__match_details import fetch_details
+from pipeline.assets.bronze.highlightly__matches import refresh_match_list
+from pipeline.assets.bronze.highlightly__standings import refresh_standings
+from pipeline.helpers.bronze_schema import ensure_bronze_tables
+from pipeline.helpers.highlightly import api
+from pipeline.helpers.highlightly.api import BudgetExhausted
+from pipeline.helpers.highlightly.config import (
+    ALL_TABLES, DEFAULT_DB_PATH, DETAILS_TABLE, FINISHED_STATES, LEAGUES,
+    MATCHES_TABLE, current_season, seasons_covering, seasons_in_scope,
+)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -143,11 +152,58 @@ def main() -> None:
 
     seasons = [int(s) for s in args.seasons.split(",")] if args.seasons else None
 
-    with connect(args.db) as conn:
-        ensure_schema(conn)
-        engine.run(conn, mode=args.mode, leagues=leagues, seasons=seasons,
-                   from_date=from_date, to_date=to_date,
-                   details_limit=args.details_limit, overwrite=args.overwrite)
+    path = args.db or os.getenv("DUCKDB_PATH", DEFAULT_DB_PATH)
+    with duckdb.connect(path) as conn:
+        ensure_bronze_tables(conn, ALL_TABLES)
+        backfill(conn, args, leagues, seasons, from_date, to_date)
+
+
+def backfill(conn, args, leagues, seasons, from_date, to_date):
+    scopes = {
+        league_id: seasons or (
+            seasons_covering(league_id, from_date, to_date)
+            if from_date and to_date else seasons_in_scope(league_id)
+        )
+        for league_id in leagues or LEAGUES
+    }
+    try:
+        for league_id, scope in scopes.items():
+            for season in scope:
+                if args.mode == "full" or seasons or (from_date and to_date) or season == current_season():
+                    refresh_match_list(conn, league_id, season)
+                    refresh_standings(conn, league_id, season)
+    except BudgetExhausted as exc:
+        log.warning("budget spent during listing: %s", exc)
+        return
+
+    fetch_details(conn, scopes, from_date, to_date, args.details_limit, args.overwrite)
+    log.info("calls used: %d (remaining %d)", api.calls_made(), api.remaining())
+    for league_id in scopes:
+        for season, listed, finished, detailed in coverage(conn, league_id):
+            log.info("%s %s: %d listed, %d finished, %d detailed",
+                     LEAGUES[league_id]["name"], season, listed, finished, detailed)
+
+
+def coverage(conn, league_id: int) -> list:
+    """Per-season listed vs finished vs detailed counts — the run's closing report."""
+    state_ph = ",".join("?" * len(FINISHED_STATES))
+    return conn.execute(
+        f"""
+        SELECT
+            m._season_id                                                    AS season,
+            COUNT(*)                                                        AS listed,
+            COUNT(*) FILTER (
+                WHERE json_extract_string(m.raw_json, '$.state.description') IN ({state_ph})
+            )                                                               AS finished,
+            COUNT(d.id)                                                     AS detailed
+        FROM bronze.{MATCHES_TABLE} m
+        LEFT JOIN bronze.{DETAILS_TABLE} d ON d.id = m.id
+        WHERE m._league_id = ?
+        GROUP BY 1
+        ORDER BY 1
+        """,
+        [*FINISHED_STATES, league_id],
+    ).fetchall()
 
 
 if __name__ == "__main__":

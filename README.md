@@ -29,7 +29,7 @@ Copy `.env.example` to `.env` and add the Sportmonks and Highlightly keys. For M
 bruin run --environment motherduck --no-validation --workers 1 --full-refresh pipeline
 ```
 
-Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, run `python -m pipeline.helpers.sportmonks.run` or `python -m pipeline.helpers.highlightly.run` with the relevant scope, then run Bruin with `--var ingest=false` to use the loaded data.
+Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, run `python -m pipeline.tools.backfill_sportmonks` or `python -m pipeline.tools.backfill_highlightly` with the relevant scope, then run Bruin with `--var ingest=false` to use the loaded data.
 
 Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq assets run after the gold models they read. They write private output tables in `enrichment/`, and the final gold facts use those outputs. Set `GROQ_API_KEY` to enable match discussions.
 
@@ -41,8 +41,8 @@ If you schedule the pipeline through Bruin Cloud, use that as the scheduler for 
 
 ## Quality and warehouse tools
 
-Bruin runs the checks in `pipeline/assets/meta/quality_checks.sql`. Use `pipeline/helpers/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `pipeline/helpers/warehouse/`.
+Bruin runs the checks in `pipeline/assets/meta/quality_checks.sql`. Use `pipeline/tools/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `pipeline/tools/`.
 
 ## Dashboards
 
-The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python pipeline/helpers/publish/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.
+The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python pipeline/tools/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.

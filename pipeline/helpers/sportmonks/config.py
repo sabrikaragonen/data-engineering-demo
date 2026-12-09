@@ -1,5 +1,4 @@
 import os
-from importlib import import_module
 
 API_BASE      = "https://api.sportmonks.com/v3/football"
 CORE_API_BASE = "https://api.sportmonks.com/v3/core"
@@ -47,49 +46,3 @@ DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "superligaen_dev.duckdb")
 #   - Fixture date-range endpoint: max ~100 days per window → use 90-day chunks
 #   - Fixture date-range endpoint: ignores the leagueIds query param →
 #     filter client-side on league_id ∈ LEAGUE_IDS
-
-# Order for standalone provider backfills. Each endpoint is defined in its asset.
-ASSET_NAMES = (
-    "sportmonks__core_continents",
-    "sportmonks__core_countries",
-    "sportmonks__core_regions",
-    "sportmonks__types",
-    "sportmonks__states",
-    "sportmonks__tv_stations",
-    "sportmonks__league",
-    "sportmonks__seasons",
-    "sportmonks__stages",
-    "sportmonks__rounds",
-    "sportmonks__teams",
-    "sportmonks__venues",
-    "sportmonks__referees",
-    "sportmonks__standings",
-    "sportmonks__topscorers",
-    "sportmonks__stage_topscorers",
-    "sportmonks__stage_statistics",
-    "sportmonks__round_statistics",
-    "sportmonks__rivals",
-    "sportmonks__transfers",
-    "sportmonks__fixtures",
-)
-
-
-def endpoint_manifest():
-    for name in ASSET_NAMES:
-        if name == "sportmonks__seasons":
-            # Manual backfills derive the same season rows from the stored league JSON.
-            yield {
-                "table": name,
-                "path": "",
-                "strategy": "seasons_from_league",
-                "delete": "global",
-                "includes": "",
-                "modes": ["full", "incremental"],
-            }
-        else:
-            asset = import_module(f"pipeline.assets.bronze.{name}")
-            if name == "sportmonks__transfers":
-                yield asset.FULL_ENDPOINT
-                yield asset.INCREMENTAL_ENDPOINT
-            else:
-                yield asset.ENDPOINT

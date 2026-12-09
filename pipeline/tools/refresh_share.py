@@ -14,9 +14,9 @@ model joins the share automatically — and therefore becomes public — the nex
 night after it ships.
 
 Usage:
-  python pipeline/helpers/publish/refresh_share.py                      # superligaen.gold → superligaen_public.gold
-  python pipeline/helpers/publish/refresh_share.py --dry-run            # print the plan, change nothing
-  python pipeline/helpers/publish/refresh_share.py --target my_sandbox
+  python pipeline/tools/refresh_share.py                      # superligaen.gold → superligaen_public.gold
+  python pipeline/tools/refresh_share.py --dry-run            # print the plan, change nothing
+  python pipeline/tools/refresh_share.py --target my_sandbox
 """
 
 import argparse

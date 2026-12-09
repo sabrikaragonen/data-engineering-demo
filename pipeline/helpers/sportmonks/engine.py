@@ -41,14 +41,11 @@ from .api import endpoint_params, get_paginated
 from .config import (
     API_BASE,
     DATE_CHUNK_DAYS,
-    endpoint_manifest,
-    FIRST_SEASON_YEAR,
     INCREMENTAL_DAYS_BACK,
     INCREMENTAL_DAYS_FORWARD,
     LEAGUE_IDS,
 )
 from ..bronze_schema import ensure_bronze_tables, insert_batch
-from ..warehouse_connection import ingestion_connection, require_key
 
 log = logging.getLogger(__name__)
 
@@ -251,30 +248,6 @@ def _season_context(ctx, league_id, seasons):
     ctx.current_seasons.extend(current)
 
 
-def _handle_seasons_from_league(conn, entry: dict, ctx: _Context):
-    """Derive the season catalog from the raw league payload during manual backfills."""
-    payloads = {}
-    for league_id in ctx.league_scope:
-        result = conn.execute(
-            "SELECT raw_json FROM bronze.sportmonks__league WHERE _league_id = ?",
-            [league_id],
-        ).fetchone()
-        if not result:
-            raise ValueError(f"No Sportmonks league payload for {league_id}; run the league loader first")
-        payloads[league_id] = json.loads(result[0])["seasons"]
-
-    _delete_scope(conn, entry["table"], league_ids=ctx.league_delete_scope())
-    for league_id, raw in payloads.items():
-        seasons = sorted(
-            (season for season in raw if int(season["name"][:4]) >= FIRST_SEASON_YEAR),
-            key=lambda season: season["starting_at"],
-        )
-        insert_batch(conn, entry["table"], _rows(seasons, league_id=league_id))
-        _season_context(ctx, league_id, seasons)
-        log.info("League %d: %d seasons written", league_id, len(seasons))
-    ctx.all_seasons.sort(key=lambda season: season["starting_at"])
-
-
 def load_table(conn, entry, mode):
     """Load one output using the upstream bronze tables as iteration state."""
     ctx = _Context()
@@ -463,9 +436,6 @@ def _dispatch(conn, entry: dict, ctx: _Context, mode: str) -> None:
     if strategy == "static":
         _handle_static(conn, entry, ctx)
 
-    elif strategy == "seasons_from_league":
-        _handle_seasons_from_league(conn, entry, ctx)
-
     elif strategy in {"season_based", "stage_based", "round_based"}:
         result = _handle_season_based(conn, entry, seasons, ctx)
         # Update context maps for entries that drive downstream iteration
@@ -492,96 +462,3 @@ def _dispatch(conn, entry: dict, ctx: _Context, mode: str) -> None:
 
     else:
         log.warning("Unknown strategy %r for %s — skipped", strategy, entry["table"])
-
-
-# ── Public entry points ────────────────────────────────────────────────────────
-
-_VALID_STRATEGIES = {
-    "static", "seasons_from_league", "season_based", "stage_based",
-    "round_based", "team_based", "pair_based", "date_based",
-}
-_REQUIRED_KEYS = {"table", "path", "strategy", "delete", "includes"}
-
-def _validate_manifest(entries) -> None:
-    errors = []
-    for i, entry in enumerate(entries):
-        missing = _REQUIRED_KEYS - entry.keys()
-        if missing:
-            errors.append(f"entry[{i}] ({entry.get('table', '?')}): missing keys {missing}")
-        if entry.get("strategy") not in _VALID_STRATEGIES:
-            errors.append(f"entry[{i}] ({entry.get('table', '?')}): unknown strategy {entry.get('strategy')!r}")
-    if errors:
-        raise ValueError("ENDPOINT_MANIFEST validation failed:\n" + "\n".join(errors))
-
-
-def run(conn, mode: str = "incremental", tables: set = None,
-        leagues: list = None, seasons: list = None) -> None:
-    """
-    Execute the ingestion pipeline driven by ENDPOINT_MANIFEST.
-
-    mode "full"        — all seasons iterated for seasonal tables;
-                         full season-range chunks for fixtures
-    mode "incremental" — current season only for seasonal tables;
-                         rolling -7 / +60 day window for fixtures
-    tables             — optional set of table names to restrict the run to;
-                         if None, all manifest entries for the given mode are run
-    leagues            — optional list of league ids to scope the run to (must
-                         be a subset of LEAGUE_IDS).  Deletes on league-tagged
-                         tables are then league-scoped; cross-league tables
-                         (players, transfers, rivals, reference data) are still
-                         refreshed in full.
-    seasons            — optional list of season names (e.g. "2015/2016") to
-                         restrict seasonal / fixture iteration to.  Intended
-                         for --mode full backfills; bronze season storage stays
-                         complete regardless.
-    """
-    if mode not in ("full", "incremental"):
-        raise ValueError(f"mode must be 'full' or 'incremental', got {mode!r}")
-    if leagues:
-        unknown = set(leagues) - set(LEAGUE_IDS)
-        if unknown:
-            raise ValueError(f"unknown league ids {sorted(unknown)} — "
-                             f"configured leagues: {LEAGUE_IDS}")
-
-    entries = list(endpoint_manifest())
-    _validate_manifest(entries)
-    log.info("=== %s LOAD START ===", mode.upper())
-    if leagues:
-        log.info("league scope: %s", leagues)
-    if seasons:
-        log.info("season scope: %s", seasons)
-
-    ctx = _Context(leagues=leagues, seasons=seasons)
-    active = [e for e in entries if mode in e.get("modes", ["full"])]
-    if tables:
-        active = [e for e in active if e["table"] in tables]
-
-    for entry in active:
-        try:
-            _dispatch(conn, entry, ctx, mode)
-        except Exception as exc:
-            log.error("FAILED  %s  (%s): %s", entry["table"], entry["strategy"], exc)
-            raise
-
-    log.info("=== %s LOAD COMPLETE ===", mode.upper())
-
-
-
-def refresh_asset(endpoint, *, full_endpoint=None):
-    """Run one Bruin asset with the common scoped refresh transaction."""
-    with ingestion_connection() as (warehouse, live, full):
-        con = warehouse.client
-        entries = (endpoint, full_endpoint) if full_endpoint else (endpoint,)
-        prepare_tables(con, entries)
-        if not live:
-            return
-
-        require_key("SPORTMONKS_API_KEY")
-        entry = full_endpoint if full and full_endpoint else endpoint
-        con.execute("BEGIN TRANSACTION")
-        try:
-            load_table(con, entry, "full" if full else "incremental")
-            con.execute("COMMIT")
-        except BaseException:
-            con.execute("ROLLBACK")
-            raise
