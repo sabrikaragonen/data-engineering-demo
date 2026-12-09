@@ -133,3 +133,12 @@ def get_paginated(path: str, params: dict = None, base: str = API_BASE) -> list:
         params["page"] += 1
     log.debug("%s → %d records", path, len(results))
     return results
+
+
+def endpoint_params(entry: dict) -> dict:
+    p = {}
+    if entry.get("includes"):
+        p["include"] = entry["includes"]
+    if entry.get("extra_params"):
+        p.update(entry["extra_params"])
+    return p

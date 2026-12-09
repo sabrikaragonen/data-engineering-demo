@@ -44,11 +44,12 @@ import logging
 import os
 import sys
 
+import duckdb
 from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
-from .db import connect, ensure_schema
+from .config import DEFAULT_DB_PATH, endpoint_manifest
 from . import engine
 
 
@@ -109,8 +110,9 @@ def main() -> None:
     tables  = set(args.tables.split(",")) if args.tables else None
     leagues = [int(x) for x in args.leagues.split(",")] if args.leagues else None
     seasons = [s.strip() for s in args.seasons.split(",")] if args.seasons else None
-    with connect(args.db) as conn:
-        ensure_schema(conn)
+    path = args.db or os.getenv("DUCKDB_PATH", DEFAULT_DB_PATH)
+    with duckdb.connect(path) as conn:
+        engine.prepare_tables(conn, list(endpoint_manifest()))
         engine.run(conn, mode=args.mode, tables=tables, leagues=leagues, seasons=seasons)
 
 

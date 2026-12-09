@@ -37,7 +37,7 @@ from datetime import date, timedelta
 import duckdb
 import requests
 
-from .api import get_paginated
+from .api import endpoint_params, get_paginated
 from .config import (
     API_BASE,
     DATE_CHUNK_DAYS,
@@ -47,12 +47,65 @@ from .config import (
     INCREMENTAL_DAYS_FORWARD,
     LEAGUE_IDS,
 )
-from .db import delete_global, delete_by_season, delete_by_date, insert_batch
+from ..bronze_schema import ensure_bronze_tables, insert_batch
 
 log = logging.getLogger(__name__)
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
+def prepare_tables(conn, entries) -> None:
+    """Create bronze schema and tables; migrate old schemas gracefully."""
+    tables = dict.fromkeys(entry["table"] for entry in entries)
+    date_tables = {entry["table"] for entry in entries if entry["delete"] == "date_window"}
+    seasonal_tables = {entry["table"] for entry in entries if entry["delete"] == "seasonal"}
+    ensure_bronze_tables(conn, tables)
+    for table in tables:
+        # Migrate: add columns that may be missing from an older schema
+        existing = {row[0] for row in conn.execute(f"DESCRIBE bronze.{table}").fetchall()}
+        for col, dtype in [("_season_id", "INTEGER"), ("_fixture_date", "DATE"),
+                           ("_league_id", "INTEGER")]:
+            if col not in existing:
+                conn.execute(f"ALTER TABLE bronze.{table} ADD COLUMN {col} {dtype}")
+
+    # Backfill _league_id on rows ingested before multi-league support.
+    # League-scoped deletes during scoped refreshes rely on the
+    # tag being complete.  Sources, in order of directness:
+    #   date/seasons tables → league_id in their own payload
+    #   league table        → its own id
+    #   seasonal tables     → _season_id joined to the seasons table
+    # Cross-league tables (players, transfers, rivals, reference data) stay
+    # NULL by design — their rows do not belong to a single league.
+    # Idempotent: the WHERE clauses make re-runs no-ops.
+    for table in tables:
+        if table == "sportmonks__league":
+            conn.execute("UPDATE bronze.sportmonks__league SET _league_id = id WHERE _league_id IS NULL")
+        elif table in date_tables or table == "sportmonks__seasons":
+            conn.execute(f"""
+                UPDATE bronze.{table}
+                SET _league_id = CAST(raw_json->>'league_id' AS INTEGER)
+                WHERE _league_id IS NULL
+            """)
+        elif table in seasonal_tables:
+            conn.execute(f"""
+                UPDATE bronze.{table} t
+                SET _league_id = s._league_id
+                FROM bronze.sportmonks__seasons s
+                WHERE t._league_id IS NULL
+                  AND t._season_id = s.id
+                  AND s._league_id IS NOT NULL
+            """)
+
+
+def _delete_scope(conn, table, condition="", params=(), league_ids=None):
+    filters = [condition] if condition else []
+    params = list(params)
+    if league_ids:
+        filters.append("_league_id IN (" + ",".join("?" for _ in league_ids) + ")")
+        params.extend(league_ids)
+    where = " WHERE " + " AND ".join(filters) if filters else ""
+    conn.execute(f"DELETE FROM bronze.{table}{where}", params)
+
 
 def _rows(records, season_id=None, date_fn=None, league_id=None):
     return [
@@ -129,15 +182,6 @@ def _resolve_all_team_ids(conn, team_map: dict) -> set:
 
 
 
-def _params(entry: dict) -> dict:
-    p = {}
-    if entry.get("includes"):
-        p["include"] = entry["includes"]
-    if entry.get("extra_params"):
-        p.update(entry["extra_params"])
-    return p
-
-
 def _base(entry: dict) -> str:
     return entry.get("base", API_BASE)
 
@@ -178,16 +222,16 @@ def _handle_static(conn, entry: dict, ctx: _Context) -> int:
     """
     total = 0
     if "{league_id}" in entry["path"]:
-        delete_global(conn, entry["table"], ctx.league_delete_scope())
+        _delete_scope(conn, entry["table"], league_ids=ctx.league_delete_scope())
         for league_id in ctx.league_scope:
             records = get_paginated(
-                entry["path"].format(league_id=league_id), _params(entry), _base(entry)
+                entry["path"].format(league_id=league_id), endpoint_params(entry), _base(entry)
             )
             insert_batch(conn, entry["table"], _rows(records, league_id=league_id))
             total += len(records)
     else:
-        delete_global(conn, entry["table"])
-        records = get_paginated(entry["path"], _params(entry), _base(entry))
+        _delete_scope(conn, entry["table"])
+        records = get_paginated(entry["path"], endpoint_params(entry), _base(entry))
         insert_batch(conn, entry["table"], _rows(records))
         total = len(records)
     if not total:
@@ -218,7 +262,7 @@ def _handle_seasons_from_league(conn, entry: dict, ctx: _Context):
             raise ValueError(f"No Sportmonks league payload for {league_id}; run the league loader first")
         payloads[league_id] = json.loads(result[0])["seasons"]
 
-    delete_global(conn, entry["table"], ctx.league_delete_scope())
+    _delete_scope(conn, entry["table"], league_ids=ctx.league_delete_scope())
     for league_id, raw in payloads.items():
         seasons = sorted(
             (season for season in raw if int(season["name"][:4]) >= FIRST_SEASON_YEAR),
@@ -256,97 +300,49 @@ def load_table(conn, entry, mode):
     _dispatch(conn, entry, ctx, mode)
 
 
-def _handle_season_based(conn, entry: dict, seasons: list, ctx: _Context) -> dict:
-    """
-    Iterate each season and call the paginated endpoint.
-    Returns {season_id: [record, ...]} so the caller can update context maps.
-    Deduplicates within each season call (same ID can occasionally appear twice
-    when the API paginates an edge-case boundary).
-    """
-    result_map = {}
+def _season_paths(entry, season_id, ctx):
+    strategy = entry["strategy"]
+    if strategy == "season_based":
+        return [entry["path"].format(season_id=season_id)]
+
+    if strategy == "stage_based":
+        entity, stored = "stage", ctx.stage_map
+    else:
+        entity, stored = "round", ctx.round_map
+    parents = stored.get(season_id)
+    if not parents:
+        parents = get_paginated(f"/{entity}s/seasons/{season_id}", base=API_BASE)
+    return [entry["path"].format(**{f"{entity}_id": parent["id"]}) for parent in parents]
+
+
+def _handle_season_based(conn, entry, seasons, ctx):
+    by_season = {}
     for season in seasons:
-        sid = season["id"]
-        lid = ctx.season_league.get(sid)
-        delete_by_season(conn, entry["table"], sid)
-        records = get_paginated(
-            entry["path"].format(season_id=sid),
-            _params(entry),
-            _base(entry),
-        )
-        seen, rows = set(), []
-        for r in records:
-            if r["id"] not in seen:
-                seen.add(r["id"])
-                rows.append((r["id"], json.dumps(r), sid, None, lid))
+        season_id = season["id"]
+        records = {}
+        for path in _season_paths(entry, season_id, ctx):
+            for record in get_paginated(path, endpoint_params(entry), _base(entry)):
+                records.setdefault(record["id"], record)
+
+        # Replace the selected season even when a successful response is empty.
+        _delete_scope(conn, entry["table"], "_season_id = ?", [season_id])
+        rows = _rows(records.values(), season_id=season_id, league_id=ctx.season_league[season_id])
         insert_batch(conn, entry["table"], rows)
-        result_map[sid] = records
+        by_season[season_id] = list(records.values())
         log.info("%-46s %-12s %d rows", entry["table"] + ":", season["name"], len(rows))
-    return result_map
-
-
-
-def _handle_stage_based(conn, entry: dict, seasons: list, ctx: _Context) -> int:
-    """Iterate each stage within each season; deduplicates across stages."""
-    total = 0
-    for season in seasons:
-        sid = season["id"]
-        lid = ctx.season_league.get(sid)
-        stages = ctx.stage_map.get(sid) or get_paginated(
-            f"/stages/seasons/{sid}", base=API_BASE
-        )
-        delete_by_season(conn, entry["table"], sid)
-        rows, seen = [], set()
-        for stage in stages:
-            for r in get_paginated(
-                entry["path"].format(stage_id=stage["id"]),
-                _params(entry),
-                _base(entry),
-            ):
-                if r["id"] not in seen:
-                    seen.add(r["id"])
-                    rows.append((r["id"], json.dumps(r), sid, None, lid))
-        insert_batch(conn, entry["table"], rows)
-        log.info("%-46s %-12s %d rows", entry["table"] + ":", season["name"], len(rows))
-        total += len(rows)
-    return total
-
-
-def _handle_round_based(conn, entry: dict, seasons: list, ctx: _Context) -> int:
-    """Iterate each round within each season; deduplicates across rounds."""
-    total = 0
-    for season in seasons:
-        sid = season["id"]
-        lid = ctx.season_league.get(sid)
-        rounds = ctx.round_map.get(sid) or get_paginated(
-            f"/rounds/seasons/{sid}", base=API_BASE
-        )
-        delete_by_season(conn, entry["table"], sid)
-        rows, seen = [], set()
-        for rnd in rounds:
-            for r in get_paginated(
-                entry["path"].format(round_id=rnd["id"]),
-                _params(entry),
-                _base(entry),
-            ):
-                if r["id"] not in seen:
-                    seen.add(r["id"])
-                    rows.append((r["id"], json.dumps(r), sid, None, lid))
-        insert_batch(conn, entry["table"], rows)
-        log.info("%-46s %-12s %d rows", entry["table"] + ":", season["name"], len(rows))
-        total += len(rows)
-    return total
+    return by_season
 
 
 def _handle_team_based(conn, entry: dict, ctx: _Context) -> int:
     """Iterate all unique team IDs across every season; deduplicates entities."""
     team_ids = _ensure_team_ids(conn, ctx)
     date_field = entry.get("date_field")
-    delete_global(conn, entry["table"])
+    _delete_scope(conn, entry["table"])
     rows, seen = [], set()
     for team_id in sorted(team_ids):
         for r in get_paginated(
             entry["path"].format(team_id=team_id),
-            _params(entry),
+            endpoint_params(entry),
             _base(entry),
         ):
             if r["id"] not in seen:
@@ -381,7 +377,7 @@ def _fetch_date_window(conn, entry: dict, ctx: _Context,
     try:
         records = get_paginated(
             entry["path"].format(from_date=from_date, to_date=to_date),
-            _params(entry),
+            endpoint_params(entry),
             _base(entry),
         )
     except requests.HTTPError as exc:
@@ -413,6 +409,8 @@ def _fetch_date_window(conn, entry: dict, ctx: _Context,
          f.get("league_id"))
         for f in kept
     ]
+    _delete_scope(conn, entry["table"], "_fixture_date BETWEEN ? AND ?",
+                  [from_date, to_date], ctx.league_delete_scope())
     insert_batch(conn, entry["table"], rows)
     filtered = len(records) - len(kept)
     if team_filter:
@@ -437,8 +435,6 @@ def _handle_date_based_full(conn, entry: dict, ctx: _Context) -> int:
     total = 0
     for start, end in _merged_season_ranges(ctx.all_seasons):
         for from_date, to_date in _date_chunks(start, end):
-            delete_by_date(conn, entry["table"], from_date, to_date,
-                           ctx.league_delete_scope())
             total += _fetch_date_window(conn, entry, ctx, from_date, to_date)
     log.info("%-46s full load complete: %d rows", entry["table"] + ":", total)
     return total
@@ -450,8 +446,6 @@ def _handle_date_based_incremental(conn, entry: dict, ctx: _Context) -> int:
     days_forward = entry.get("days_forward", INCREMENTAL_DAYS_FORWARD)
     from_date = (date.today() - timedelta(days=days_back)).isoformat()
     to_date   = (date.today() + timedelta(days=days_forward)).isoformat()
-    delete_by_date(conn, entry["table"], from_date, to_date,
-                   ctx.league_delete_scope())
     n = _fetch_date_window(conn, entry, ctx, from_date, to_date)
     log.info("%-46s incremental: %d rows (%s → %s)",
              entry["table"] + ":", n, from_date, to_date)
@@ -471,7 +465,7 @@ def _dispatch(conn, entry: dict, ctx: _Context, mode: str) -> None:
     elif strategy == "seasons_from_league":
         _handle_seasons_from_league(conn, entry, ctx)
 
-    elif strategy == "season_based":
+    elif strategy in {"season_based", "stage_based", "round_based"}:
         result = _handle_season_based(conn, entry, seasons, ctx)
         # Update context maps for entries that drive downstream iteration
         key = entry.get("context_key")
@@ -485,12 +479,6 @@ def _dispatch(conn, entry: dict, ctx: _Context, mode: str) -> None:
             # team_based entries (coaches, transfers, rivals, h2h) cover all
             # historical teams even when running in incremental mode.
             ctx.all_team_ids = _resolve_all_team_ids(conn, ctx.team_map)
-
-    elif strategy == "stage_based":
-        _handle_stage_based(conn, entry, seasons, ctx)
-
-    elif strategy == "round_based":
-        _handle_round_based(conn, entry, seasons, ctx)
 
     elif strategy == "team_based":
         _handle_team_based(conn, entry, ctx)

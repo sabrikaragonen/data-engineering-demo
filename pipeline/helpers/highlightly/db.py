@@ -25,12 +25,11 @@ and absent from `match_details`.
 
 import logging
 import os
-from datetime import datetime, timezone
 
 import duckdb
 from dotenv import load_dotenv
 
-from ..bronze_schema import ensure_bronze_tables
+from ..bronze_schema import ensure_bronze_tables, insert_batch
 from .config import (
     ALL_TABLES,
     DEFAULT_DB_PATH,
@@ -79,26 +78,6 @@ def delete_details(conn: duckdb.DuckDBPyConnection, match_ids: list) -> None:
             f"DELETE FROM bronze.{DETAILS_TABLE} "
             f"WHERE id IN ({','.join('?' * len(chunk))})",
             chunk,
-        )
-
-
-_INSERT_CHUNK = 2000
-
-
-def insert_batch(conn: duckdb.DuckDBPyConnection, table: str, rows: list) -> None:
-    """rows: list of (id, raw_json_str, season_id, fixture_date, league_id)"""
-    if not rows:
-        return
-    now = datetime.now(timezone.utc)
-    stamped = [(*r, now) for r in rows]
-    for i in range(0, len(stamped), _INSERT_CHUNK):
-        chunk = stamped[i:i + _INSERT_CHUNK]
-        placeholders = ",".join(["(?,?,?,?,?,?)"] * len(chunk))
-        conn.execute(
-            f"INSERT INTO bronze.{table} "
-            f"(id, raw_json, _season_id, _fixture_date, _league_id, _ingested_at) "
-            f"VALUES {placeholders}",
-            [v for row in chunk for v in row],
         )
 
 

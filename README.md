@@ -5,6 +5,9 @@ One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or
 Each bronze table has its own runnable asset. Sportmonks fixtures and Highlightly
 match details keep their nested payloads as JSON. Sportmonks seasons are extracted
 with SQL from the league payload, which already includes the season list.
+Sportmonks reference assets return rows to Bruin for full-table replacement.
+Season and date-window assets replace the requested slice, including when the
+provider returns an empty result for that slice.
 
 ## Run locally
 
