@@ -13,9 +13,9 @@ that are never touched, so the final pre-match prediction is frozen well
 before kickoff.
 
 Usage:
-  python ingestion/datascience/predict_match_outcomes.py
-  python ingestion/datascience/predict_match_outcomes.py --db superligaen_dev
-  python ingestion/datascience/predict_match_outcomes.py --dry-run
+  python assets/bronze/datascience/predict_match_outcomes.py
+  python assets/bronze/datascience/predict_match_outcomes.py --db superligaen_dev
+  python assets/bronze/datascience/predict_match_outcomes.py --dry-run
 """
 
 import argparse

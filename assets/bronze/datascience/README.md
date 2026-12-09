@@ -80,10 +80,10 @@ Per league, trained on completed matches from the last 730 days:
 
 ```bash
 # refresh predictions for all upcoming fixtures (default db: superligaen)
-python ingestion/datascience/predict_match_outcomes.py --db superligaen_dev
+python assets/bronze/datascience/predict_match_outcomes.py --db superligaen_dev
 
 # fit and log without writing
-python ingestion/datascience/predict_match_outcomes.py --db superligaen_dev --dry-run
+python assets/bronze/datascience/predict_match_outcomes.py --db superligaen_dev --dry-run
 ```
 
 Needs `MOTHERDUCK_TOKEN` (loaded from `.env` at the repo root). Runs

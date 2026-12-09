@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 
 from config import DEFAULT_DB_PATH, ENDPOINT_MANIFEST
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 log = logging.getLogger(__name__)
 
 GLOBAL_TABLES   = [e["table"] for e in ENDPOINT_MANIFEST if e["delete"] == "global"]

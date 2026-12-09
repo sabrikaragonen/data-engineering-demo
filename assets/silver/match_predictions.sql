@@ -7,7 +7,7 @@ depends:
 - bronze.ingest
 @bruin */
 
--- Typed pass-through of the data science handover (see ingestion/datascience/README.md).
+-- Typed pass-through of the data science handover (see assets/bronze/datascience/README.md).
 -- Silver preserves the contract shape (one row per fixture, home/away perspective);
 -- the explosion to team-side grain happens in gold. The natural key is
 -- (match_id, _source): match_id is a provider id, so it only identifies a

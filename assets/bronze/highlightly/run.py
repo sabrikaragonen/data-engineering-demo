@@ -53,7 +53,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
 import engine
 from config import LEAGUES

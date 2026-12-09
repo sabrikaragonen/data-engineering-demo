@@ -34,7 +34,7 @@ BEGIN TRANSACTION;
 CREATE SCHEMA IF NOT EXISTS gold;
 CREATE TEMP TABLE next_dim_player AS
 -- Player attributes come from the lineup rows themselves. Sportmonks' /players
--- endpoint was dropped from ingestion (see ingestion/sportmonks/config.py): it
+-- endpoint was dropped from ingestion (see assets/bronze/sportmonks/config.py): it
 -- cannot be paged inside the provider's per-entity hourly request budget, and
 -- every attribute it served is embedded in each fixture's lineups[].player.
 -- The trade is birth place, which needs a cities endpoint we do not ingest, and

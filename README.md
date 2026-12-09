@@ -1,6 +1,6 @@
 # Football analytics with Bruin
 
-One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The Evidence projects in `dashboards/` consume the gold tables.
+One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The ingestion asset and its provider modules live in `assets/bronze/`. The Evidence projects in `dashboards/` consume the gold tables.
 
 ## Run locally
 
@@ -22,7 +22,7 @@ Copy `.env.example` to `.env` and add the Sportmonks and Highlightly keys. For M
 bruin run --environment motherduck --no-validation --workers 1 --full-refresh .
 ```
 
-Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, use the provider CLI under `ingestion/`, then run Bruin with `--var ingest=false` to use the loaded data.
+Use `--environment local` to ingest into the local DuckDB file. For subsequent runs, omit `--full-refresh`. Sportmonks and Highlightly refresh recent data in incremental mode. Highlightly's quota can require multiple passes for a historical load. For a scoped backfill, use the provider CLI under `assets/bronze/`, then run Bruin with `--var ingest=false` to use the loaded data.
 
 Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq producers use the previous gold snapshot when it exists. Set `GROQ_API_KEY` to enable match discussions.
 

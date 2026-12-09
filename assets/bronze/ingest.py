@@ -16,15 +16,16 @@ import sys
 import duckdb
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[2]
+BRONZE = Path(__file__).resolve().parent
+ROOT = BRONZE.parents[1]
 sys.path.insert(0, str(ROOT))
 
-from ingestion.datascience.predict_match_outcomes import BRONZE_CREATE_SQL as PREDICTIONS_DDL, migrate_bronze
-from ingestion.groq.generate_round_discussions import BRONZE_CREATE_SQL as DISCUSSIONS_DDL
+from assets.bronze.datascience.predict_match_outcomes import BRONZE_CREATE_SQL as PREDICTIONS_DDL, migrate_bronze
+from assets.bronze.groq.generate_round_discussions import BRONZE_CREATE_SQL as DISCUSSIONS_DDL
 
 
 def run_script(script, *args):
-    subprocess.run([sys.executable, str(ROOT / "ingestion" / script), *args], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, str(BRONZE / script), *args], cwd=ROOT, check=True)
 
 
 def main():
@@ -49,7 +50,7 @@ def main():
     # Reuse the providers' schema setup in isolated processes. Their modules
     # have local imports with overlapping names (db.py, config.py).
     for provider in ("sportmonks", "highlightly"):
-        folder = ROOT / "ingestion" / provider
+        folder = BRONZE / provider
         subprocess.run(
             [sys.executable, "-c", "import sys; from db import connect, ensure_schema; "
              "with_db = connect(sys.argv[1]); ensure_schema(with_db); with_db.close()", path],

@@ -158,7 +158,7 @@ formations AS (
 ),
 -- Fallback for lineup rows that carry no detailed position: the most recent
 -- one the player was given in any other appearance. This used to come from the
--- /players endpoint, which is no longer ingested (see ingestion/sportmonks/
+-- /players endpoint, which is no longer ingested (see assets/bronze/sportmonks/
 -- config.py) — the lineups it would have been reconciled against are now the
 -- source, so the fallback is derived from them directly.
 player_detail AS (

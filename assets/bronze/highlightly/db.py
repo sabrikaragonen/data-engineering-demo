@@ -38,7 +38,7 @@ from config import (
     MATCHES_TABLE,
 )
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 log = logging.getLogger(__name__)
 
 
