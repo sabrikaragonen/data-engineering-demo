@@ -54,18 +54,6 @@ CREATE TABLE IF NOT EXISTS {db}.bronze.groq__llm_match_discussions (
 )
 """
 
-META_CREATE_SQL = """
-CREATE SCHEMA IF NOT EXISTS {db}.meta;
-CREATE TABLE IF NOT EXISTS {db}.meta.ingestion_run_log (
-    pipeline      VARCHAR,
-    mode          VARCHAR,
-    status        VARCHAR,
-    started_at    TIMESTAMP,
-    completed_at  TIMESTAMP,
-    error_message VARCHAR
-)
-"""
-
 PLAYER_QUERY = """
 SELECT
     ts.team_side,
@@ -418,7 +406,6 @@ def main() -> None:
     token = os.environ["MOTHERDUCK_TOKEN"]
     with duckdb.connect(f"md:{args.db}", config={"motherduck_token": token}) as con:
         con.execute(BRONZE_CREATE_SQL.format(db=args.db))
-        con.execute(META_CREATE_SQL.format(db=args.db))
         generate_discussions(con, args.db, args.season, args.round, args.all_rounds, args.force)
 
 
@@ -430,55 +417,42 @@ def generate_discussions(con, db, season, round_number=None, all_rounds=False, f
     log.info(f"Loaded {len(personas)} personas: {[p['name'] for p in personas]}")
 
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
-    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    now = started_at
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    try:
-        if all_rounds:
-            if force:
-                con.execute(
-                    f"DELETE FROM {db}.bronze.groq__llm_match_discussions WHERE season = ?",
-                    [season],
-                )
-                log.info(f"--force: deleted all bronze rows for season {season}")
+    if all_rounds:
+        if force:
+            con.execute(
+                f"DELETE FROM {db}.bronze.groq__llm_match_discussions WHERE season = ?",
+                [season],
+            )
+            log.info(f"--force: deleted all bronze rows for season {season}")
 
-            rounds = [
-                r[0] for r in con.execute(
-                    ALL_ROUNDS_SQL.format(db=db, league_filter=LEAGUE_FILTER.format(db=db)),
-                    [season],
-                ).fetchall()
-            ]
-            if not rounds:
+        rounds = [
+            r[0] for r in con.execute(
+                ALL_ROUNDS_SQL.format(db=db, league_filter=LEAGUE_FILTER.format(db=db)),
+                [season],
+            ).fetchall()
+        ]
+        if not rounds:
+            log.error(f"No completed rounds found for season {season}")
+            return
+        log.info(f"Processing {len(rounds)} rounds for season {season}")
+        for round_number in rounds:
+            process_round(con, client, personas, db, season, round_number, False, now)
+
+    else:
+        if round_number is None:
+            result = con.execute(
+                LATEST_ROUND_SQL.format(db=db, league_filter=LEAGUE_FILTER.format(db=db)),
+                [season],
+            ).fetchone()
+            round_number = result[0] if result else None
+            if round_number is None:
                 log.error(f"No completed rounds found for season {season}")
                 return
-            log.info(f"Processing {len(rounds)} rounds for season {season}")
-            for round_number in rounds:
-                process_round(con, client, personas, db, season, round_number, False, now)
+            log.info(f"Auto-detected latest round: {round_number}")
 
-        else:
-            if round_number is None:
-                result = con.execute(
-                    LATEST_ROUND_SQL.format(db=db, league_filter=LEAGUE_FILTER.format(db=db)),
-                    [season],
-                ).fetchone()
-                round_number = result[0] if result else None
-                if round_number is None:
-                    log.error(f"No completed rounds found for season {season}")
-                    return
-                log.info(f"Auto-detected latest round: {round_number}")
-
-            process_round(con, client, personas, db, season, round_number, force, now)
-
-        con.execute(
-            f"INSERT INTO {db}.meta.ingestion_run_log VALUES (?, ?, ?, ?, ?, ?)",
-            ["groq", "incremental", "success", started_at, datetime.now(timezone.utc).replace(tzinfo=None), None],
-        )
-    except Exception as exc:
-        con.execute(
-            f"INSERT INTO {db}.meta.ingestion_run_log VALUES (?, ?, ?, ?, ?, ?)",
-            ["groq", "incremental", "failure", started_at, datetime.now(timezone.utc).replace(tzinfo=None), str(exc)],
-        )
-        raise
+        process_round(con, client, personas, db, season, round_number, force, now)
 
 
 if __name__ == "__main__":

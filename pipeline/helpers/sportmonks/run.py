@@ -49,7 +49,6 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
 from .db import connect, ensure_schema
-from ..run_log import record_run
 from . import engine
 
 
@@ -112,8 +111,7 @@ def main() -> None:
     seasons = [s.strip() for s in args.seasons.split(",")] if args.seasons else None
     with connect(args.db) as conn:
         ensure_schema(conn)
-        with record_run(conn, "sportmonks", args.mode):
-            engine.run(conn, mode=args.mode, tables=tables, leagues=leagues, seasons=seasons)
+        engine.run(conn, mode=args.mode, tables=tables, leagues=leagues, seasons=seasons)
 
 
 if __name__ == "__main__":

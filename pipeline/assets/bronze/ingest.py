@@ -1,5 +1,5 @@
 """ @bruin
-name: meta.ingestion_run_log
+name: bronze.ingest
 image: python:3.12
 secrets:
   - key: warehouse
@@ -21,7 +21,6 @@ sys.path.insert(0, str(ROOT))
 from pipeline.helpers.datascience import predict_match_outcomes as predictions
 from pipeline.helpers.groq import generate_round_discussions as discussions
 from pipeline.helpers.highlightly import db as highlightly_db, engine as highlightly
-from pipeline.helpers.run_log import record_run
 from pipeline.helpers.sportmonks import db as sportmonks_db, engine as sportmonks
 
 
@@ -51,14 +50,12 @@ def main():
 
         full = os.getenv("BRUIN_FULL_REFRESH") == "1"
         mode = "full" if full else "incremental"
-        with record_run(con, "sportmonks", mode):
-            sportmonks.run(con, mode=mode)
-        with record_run(con, "highlightly", mode):
-            if full:
-                highlightly.run(con, mode="full")
-            else:
-                today = date.today()
-                highlightly.run(con, from_date=today - timedelta(days=7), to_date=today, overwrite=True)
+        sportmonks.run(con, mode=mode)
+        if full:
+            highlightly.run(con, mode="full")
+        else:
+            today = date.today()
+            highlightly.run(con, from_date=today - timedelta(days=7), to_date=today, overwrite=True)
 
         # The optional producers read the previous gold snapshot.
         has_gold = con.execute(
@@ -66,8 +63,7 @@ def main():
             "AND table_schema = 'gold' AND table_name = 'fct_team_matches'", [catalog],
         ).fetchone()[0]
         if warehouse.type == "motherduck" and has_gold:
-            with record_run(con, "datascience", "incremental"):
-                predictions.run(con, db, dry_run=False)
+            predictions.run(con, db, dry_run=False)
             if os.getenv("GROQ_API_KEY"):
                 season = con.execute(
                     "SELECT season FROM gold.dim_date WHERE is_current_season ORDER BY date DESC LIMIT 1"

@@ -78,18 +78,6 @@ CREATE TABLE IF NOT EXISTS {db}.bronze.datascience__match_predictions (
 )
 """
 
-META_CREATE_SQL = """
-CREATE SCHEMA IF NOT EXISTS {db}.meta;
-CREATE TABLE IF NOT EXISTS {db}.meta.ingestion_run_log (
-    pipeline      VARCHAR,
-    mode          VARCHAR,
-    status        VARCHAR,
-    started_at    TIMESTAMP,
-    completed_at  TIMESTAMP,
-    error_message VARCHAR
-)
-"""
-
 # One row per completed match in the training window, pivoted to home/away.
 TRAINING_QUERY = """
 SELECT
@@ -349,33 +337,10 @@ def main() -> None:
     args = parser.parse_args()
 
     token = os.environ["MOTHERDUCK_TOKEN"]
-    con = duckdb.connect(f"md:{args.db}?motherduck_token={token}")
-
-    con.execute(BRONZE_CREATE_SQL.format(db=args.db))
-    migrate_bronze(con, args.db)
-    for stmt in META_CREATE_SQL.format(db=args.db).strip().split(";"):
-        if stmt.strip():
-            con.execute(stmt)
-
-    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    try:
+    with duckdb.connect(f"md:{args.db}", config={"motherduck_token": token}) as con:
+        con.execute(BRONZE_CREATE_SQL.format(db=args.db))
+        migrate_bronze(con, args.db)
         run(con, args.db, args.dry_run)
-        if not args.dry_run:
-            con.execute(
-                f"INSERT INTO {args.db}.meta.ingestion_run_log VALUES (?, ?, ?, ?, ?, ?)",
-                ["datascience", "incremental", "success", started_at,
-                 datetime.now(timezone.utc).replace(tzinfo=None), None],
-            )
-    except Exception as exc:
-        if not args.dry_run:
-            con.execute(
-                f"INSERT INTO {args.db}.meta.ingestion_run_log VALUES (?, ?, ?, ?, ?, ?)",
-                ["datascience", "incremental", "failure", started_at,
-                 datetime.now(timezone.utc).replace(tzinfo=None), str(exc)],
-            )
-        raise
-    finally:
-        con.close()
 
 
 if __name__ == "__main__":

@@ -55,7 +55,6 @@ from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
-from ..run_log import record_run
 from . import engine
 from .config import LEAGUES
 from .db import connect, ensure_schema
@@ -146,10 +145,9 @@ def main() -> None:
 
     with connect(args.db) as conn:
         ensure_schema(conn)
-        with record_run(conn, "highlightly", args.mode):
-            engine.run(conn, mode=args.mode, leagues=leagues, seasons=seasons,
-                       from_date=from_date, to_date=to_date,
-                       details_limit=args.details_limit, overwrite=args.overwrite)
+        engine.run(conn, mode=args.mode, leagues=leagues, seasons=seasons,
+                   from_date=from_date, to_date=to_date,
+                   details_limit=args.details_limit, overwrite=args.overwrite)
 
 
 if __name__ == "__main__":

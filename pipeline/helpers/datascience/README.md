@@ -86,8 +86,6 @@ python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_d
 python pipeline/helpers/datascience/predict_match_outcomes.py --db superligaen_dev --dry-run
 ```
 
-Needs `MOTHERDUCK_TOKEN` (loaded from `.env` at the repo root). Runs
-nightly as the `match_predictions` job in `master.yml`, parallel to the other
-bronze ingestions, and on demand via the command above. Every run
-logs to `meta.ingestion_run_log` as pipeline `datascience`. No paid services
-involved — pure SQL + Python on the existing free tiers.
+The manual command uses `MOTHERDUCK_TOKEN` from the environment or the repo's
+`.env`. The nightly Bruin run uses the configured MotherDuck connection and
+predicts from the previous gold snapshot.

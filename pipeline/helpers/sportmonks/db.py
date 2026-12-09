@@ -37,7 +37,7 @@ def connect(db_path: str = None) -> duckdb.DuckDBPyConnection:
 
 
 def ensure_schema(conn: duckdb.DuckDBPyConnection) -> None:
-    """Create bronze/meta schemas and all tables; migrate old schemas gracefully."""
+    """Create bronze schema and tables; migrate old schemas gracefully."""
     ensure_bronze_tables(conn, ALL_TABLES)
     for table in ALL_TABLES:
         # Migrate: add columns that may be missing from an older schema

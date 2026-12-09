@@ -1,4 +1,4 @@
 name: bronze.highlightly__matches
 type: duckdb.source
 depends:
-  - meta.ingestion_run_log
+  - bronze.ingest

@@ -1,4 +1,4 @@
 name: bronze.sportmonks__teams
 type: duckdb.source
 depends:
-  - meta.ingestion_run_log
+  - bronze.ingest
