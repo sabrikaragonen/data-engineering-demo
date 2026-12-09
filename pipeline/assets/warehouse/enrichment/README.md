@@ -80,10 +80,10 @@ Per league, trained on completed matches from the last 730 days:
 
 ```bash
 # refresh predictions for all upcoming fixtures (default db: superligaen)
-python -m pipeline.assets.enrichment.match_predictions --db superligaen_dev
+python -m pipeline.assets.warehouse.enrichment.match_predictions --db superligaen_dev
 
 # fit and log without writing
-python -m pipeline.assets.enrichment.match_predictions --db superligaen_dev --dry-run
+python -m pipeline.assets.warehouse.enrichment.match_predictions --db superligaen_dev --dry-run
 ```
 
 The manual command uses `MOTHERDUCK_TOKEN` from the environment or the repo's

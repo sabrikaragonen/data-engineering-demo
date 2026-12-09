@@ -23,3 +23,7 @@ jobs:
           bruin validate --fast pipeline
           bruin run --no-validation --workers 1 --only main --var ingest=false pipeline
           bruin validate pipeline
+      - name: Publish to a separate DuckDB catalog
+        run: |
+          bruin run --no-validation --workers 1 --only main --tag publish \
+            --var '{"publish_share":true,"share_storage":"duckdb","share_database":"football_public"}' pipeline

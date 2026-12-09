@@ -1,6 +1,6 @@
 # Football analytics with Bruin
 
-One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The pipeline is in `pipeline/`. Its `assets/` directory follows the warehouse schemas, and `helpers/` holds shared code. The Evidence projects in `dashboards/` consume the gold tables.
+One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The pipeline is in `pipeline/`. Its `assets/` directory groups the warehouse and dashboard share by database. The warehouse files follow their database schemas. The Evidence projects in `dashboards/` consume the gold tables.
 
 Each bronze table has its own runnable asset. Sportmonks fixtures and Highlightly
 match details keep their nested payloads as JSON. Sportmonks seasons are extracted
@@ -43,7 +43,7 @@ bruin run --environment motherduck --no-validation --workers 1 \
 
 bruin backfill --environment motherduck --no-validation --workers 1 \
   --start-date 2025-04-01 --end-date 2025-04-07 \
-  --partition daily --max-parallel 1 pipeline/assets/bronze/highlightly__match_details.py
+  --partition daily --max-parallel 1 pipeline/assets/warehouse/bronze/highlightly__match_details.py
 
 bruin run --environment motherduck --workers 1 --var ingest=false pipeline
 ```
@@ -67,10 +67,25 @@ The **Football pipeline** workflow runs Bruin at 23:00 UTC and supports manual r
 
 If you schedule the pipeline through Bruin Cloud, use that as the scheduler for the warehouse and disable the GitHub nightly workflow.
 
-## Quality and warehouse tools
+## Dashboard share
 
-Bruin runs the checks in `pipeline/assets/meta/quality_checks.sql`. Use `pipeline/tools/gold_verify.py` to snapshot and compare local gold tables around a model change. The manual MotherDuck copy tools live in `pipeline/tools/`.
+`pipeline/assets/warehouse/` builds the warehouse. `pipeline/assets/share/gold/`
+copies the selected gold relations into a separate database as physical tables.
+Each copy waits for its source and the warehouse quality checks. Add a SQL asset
+to publish a new gold table. Manage retired tables in the share database.
 
-## Dashboards
+Set the GitHub Actions variable `FOOTBALL_SHARE_DATABASE` to enable publishing.
+The warehouse token needs write access to that database and permission to create
+it when it is missing. Keep the Evidence apps pointed at the MotherDuck share.
 
-The Evidence apps retain their gold table contracts. Set `FOOTBALL_SHARE_DATABASE` to refresh your MotherDuck share after the GitHub Actions run passes. To publish manually, run `python pipeline/tools/refresh_share.py --source YOUR_DB --target YOUR_SHARE_DB` with the MotherDuck token. Configure your Evidence connection and Vercel deployment for that share.
+To run through the same DAG outside GitHub Actions:
+
+```sh
+bruin run --environment motherduck --no-validation --workers 1 --apply-interval-modifiers \
+  --var '{"publish_share":true,"share_database":"superligaen_public"}' pipeline
+```
+
+For local verification, use `share_storage=duckdb` to create a separate
+`<share_database>.duckdb` file. Compare warehouse tables across environments with
+`bruin data-diff`. The quality gate lives in
+`pipeline/assets/warehouse/meta/quality_checks.sql`.

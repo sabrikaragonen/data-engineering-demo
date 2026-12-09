@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 360
     env:
       FOOTBALL_DATABASE: ${{ vars.FOOTBALL_DATABASE }}
+      FOOTBALL_SHARE_DATABASE: ${{ vars.FOOTBALL_SHARE_DATABASE }}
       MOTHERDUCK_TOKEN: ${{ secrets.MOTHERDUCK_TOKEN }}
       SPORTMONKS_API_KEY: ${{ secrets.SPORTMONKS_API_KEY }}
       HIGHLIGHTLY_API_KEY: ${{ secrets.HIGHLIGHTLY_API_KEY }}
@@ -33,9 +34,6 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
       - uses: bruin-data/setup-bruin@9d3e8ac1f2fd4c03b83a0da0bccc608861d102ff
         with:
           version: v0.11.849
@@ -45,25 +43,18 @@ jobs:
           START_DATE: ${{ inputs.start_date }}
           END_DATE: ${{ inputs.end_date }}
         run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          database = os.environ["FOOTBALL_DATABASE"]
-          token = os.environ["MOTHERDUCK_TOKEN"]
-          if not database or not token:
-              raise SystemExit("Configure FOOTBALL_DATABASE and MOTHERDUCK_TOKEN in GitHub Actions.")
-          settings = {
-              "default_environment": "motherduck",
-              "environments": {
-                  "motherduck": {"connections": {"motherduck": [
-                      {"name": "warehouse", "database": database, "token": token}
-                  ]}}
-              }
-          }
-          Path(".bruin.yml").write_text(json.dumps(settings))
-          PY
+          if [[ ! "$FOOTBALL_DATABASE" =~ ^[A-Za-z_][A-Za-z0-9_]*$ || -z "$MOTHERDUCK_TOKEN" ]]; then
+            echo "Configure FOOTBALL_DATABASE and MOTHERDUCK_TOKEN in GitHub Actions." >&2
+            exit 1
+          fi
+          jq -n --arg database "$FOOTBALL_DATABASE" --arg token "$MOTHERDUCK_TOKEN" '{
+            default_environment: "motherduck",
+            environments: {
+              motherduck: {connections: {motherduck: [
+                {name: "warehouse", database: $database, token: $token}
+              ]}}
+            }
+          }' > .bruin.yml
           args=(--no-validation --workers 1)
           if [[ -n "$START_DATE" || -n "$END_DATE" ]]; then
             if [[ -z "$START_DATE" || -z "$END_DATE" ]]; then
@@ -74,11 +65,11 @@ jobs:
           else
             args+=(--apply-interval-modifiers)
           fi
+          if [[ -n "$FOOTBALL_SHARE_DATABASE" ]]; then
+            if [[ ! "$FOOTBALL_SHARE_DATABASE" =~ ^[A-Za-z_][A-Za-z0-9_]*$ || "${FOOTBALL_SHARE_DATABASE,,}" == "${FOOTBALL_DATABASE,,}" ]]; then
+              echo "FOOTBALL_SHARE_DATABASE must name a separate database." >&2
+              exit 1
+            fi
+            args+=(--var "$(jq -nc --arg db "$FOOTBALL_SHARE_DATABASE" '{publish_share:true, share_database:$db}')")
+          fi
           bruin run "${args[@]}" pipeline
-      - name: Refresh dashboard share
-        if: ${{ vars.FOOTBALL_SHARE_DATABASE != '' }}
-        env:
-          SHARE_DATABASE: ${{ vars.FOOTBALL_SHARE_DATABASE }}
-        run: |
-          pip install -r requirements.txt
-          python pipeline/tools/refresh_share.py --source "$FOOTBALL_DATABASE" --target "$SHARE_DATABASE"

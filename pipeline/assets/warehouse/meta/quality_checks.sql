@@ -20,6 +20,7 @@ depends:
 - bronze.sportmonks__tv_stations
 - bronze.sportmonks__types
 - bronze.sportmonks__venues
+- gold.dim_appearance_type
 - gold.dim_coach
 - gold.dim_date
 - gold.dim_formation
@@ -28,14 +29,19 @@ depends:
 - gold.dim_match_event_type
 - gold.dim_match_minute
 - gold.dim_match_result
+- gold.dim_opponent_team
+- gold.dim_persona
 - gold.dim_player
 - gold.dim_position
 - gold.dim_referee
 - gold.dim_stadium
 - gold.dim_team
 - gold.dim_team_side
+- gold.dim_time
+- gold.dim_transfer_partner_team
 - gold.dim_transfer_status
 - gold.dim_transfer_type
+- gold.fct_match_discussions
 - gold.fct_match_events
 - gold.fct_match_predictions
 - gold.fct_player_appearances

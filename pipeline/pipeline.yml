@@ -6,3 +6,13 @@ variables:
   ingest:
     type: boolean
     default: true
+  publish_share:
+    type: boolean
+    default: false
+  share_database:
+    type: string
+    default: football_public
+  share_storage:
+    type: string
+    enum: [motherduck, duckdb]
+    default: motherduck
