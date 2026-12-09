@@ -16,6 +16,7 @@ jobs:
       - uses: bruin-data/setup-bruin@9d3e8ac1f2fd4c03b83a0da0bccc608861d102ff
         with:
           version: v0.11.849
+          token: ${{ github.token }}
       - name: Build every asset on DuckDB
         run: |
           cp .bruin.yml.example .bruin.yml
