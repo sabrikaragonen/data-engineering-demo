@@ -105,7 +105,7 @@ To use the same sequence outside GitHub Actions:
 ```sh
 bruin run --environment motherduck --no-validation --workers 1 --apply-interval-modifiers \
   --exclude-tag publish pipeline
-bruin run --environment motherduck --no-validation --workers 1 --only main --tag publish \
+bruin run --environment motherduck --no-validation --workers 1 --tag publish \
   --var '{"publish_share":true,"share_database":"superligaen_public"}' pipeline
 ```
 

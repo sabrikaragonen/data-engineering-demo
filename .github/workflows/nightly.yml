@@ -74,6 +74,6 @@ jobs:
 
           bruin run "${args[@]}" --exclude-tag publish pipeline
           if [[ -n "$FOOTBALL_SHARE_DATABASE" ]]; then
-            bruin run "${args[@]}" --only main --tag publish \
+            bruin run "${args[@]}" --tag publish \
               --var "$(jq -nc --arg db "$FOOTBALL_SHARE_DATABASE" '{publish_share:true, share_database:$db}')" pipeline
           fi
