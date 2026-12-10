@@ -23,6 +23,8 @@ jobs:
           bruin validate --fast pipeline
           bruin run --no-validation --workers 1 --only main --var ingest=false pipeline
           bruin validate pipeline
+      - name: Validate semantic models on DuckDB
+        run: bruin semantic validate semantic --connection warehouse
       - name: Publish to a separate DuckDB catalog
         run: |
           bruin run --no-validation --workers 1 --only main --tag publish \

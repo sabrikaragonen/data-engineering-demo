@@ -1,0 +1,48 @@
+name: player_appearances
+description: One row per player, team and match with lineup coverage.
+source:
+  table: gold.fct_player_appearances
+  connection: warehouse
+joins:
+  - name: match_date
+    relationship: many_to_one
+    foreign_key: date_sk
+  - name: league
+    relationship: many_to_one
+    foreign_key: league_sk
+  - name: club
+    relationship: many_to_one
+    foreign_key: team_sk
+  - name: player
+    relationship: many_to_one
+    foreign_key: player_sk
+metrics:
+  - name: appearances_with_minutes
+    description: Player appearances with positive recorded minutes.
+    expression: count(case when minutes_played > 0 then 1 end)
+    format:
+      type: number
+  - name: minutes
+    description: Positive recorded player minutes.
+    expression: sum(case when minutes_played > 0 then minutes_played end)
+    format:
+      type: number
+  - name: goals_with_minutes
+    description: Goals in appearances with positive recorded minutes.
+    expression: sum(case when minutes_played > 0 then goals_scored end)
+    format:
+      type: number
+  - name: assists_with_minutes
+    description: Assists in appearances with positive recorded minutes.
+    expression: sum(case when minutes_played > 0 then assists end)
+    format:
+      type: number
+  - name: goals_per_90
+    description: Goals per 90 from matches with recorded minutes. Zero exposure yields NULL.
+    expression: 90.0 * {goals_with_minutes} / nullif({minutes}, 0)
+    format:
+      type: decimal
+      decimals: 2
+segments:
+  - name: with_minutes
+    filter: minutes_played > 0

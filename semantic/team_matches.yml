@@ -1,0 +1,61 @@
+name: team_matches
+description: One row per team side per match.
+source:
+  table: gold.fct_team_matches
+  connection: warehouse
+joins:
+  - name: match_date
+    relationship: many_to_one
+    foreign_key: date_sk
+  - name: league
+    relationship: many_to_one
+    foreign_key: league_sk
+  - name: club
+    relationship: many_to_one
+    foreign_key: team_sk
+metrics:
+  - name: completed_matches
+    description: Distinct completed fixtures. Both sides count as one match in league totals.
+    expression: count(distinct case when match_result_sk in (1, 2, 3) and match_sk > 0 then match_sk end)
+    format:
+      type: number
+  - name: goals
+    description: Goals scored by each side, excluding shootout goals.
+    expression: sum(goals_scored)
+    format:
+      type: number
+  - name: scored_matches
+    description: Distinct fixtures with recorded scores.
+    expression: count(distinct case when goals_scored is not null and goals_conceded is not null and match_sk >
+      0 then match_sk end)
+    format:
+      type: number
+  - name: goals_per_match
+    description: Goals divided by fixtures with recorded scores, within the selected group.
+    expression: '{goals} / nullif({scored_matches}, 0)'
+    format:
+      type: decimal
+      decimals: 2
+  - name: table_matches
+    description: Fixtures that count toward a club's league table.
+    expression: count(distinct case when points_earned is not null and match_sk > 0 then match_sk end)
+    format:
+      type: number
+  - name: points
+    description: Points won on the pitch in the selected interval. Administrative deductions are excluded.
+    expression: sum(points_earned)
+    format:
+      type: number
+  - name: table_goal_difference
+    description: Goal difference from matches that contribute league points.
+    expression: sum(case when points_earned is not null then goals_scored - goals_conceded end)
+    format:
+      type: number
+  - name: table_goals
+    description: Goals from matches that contribute league points.
+    expression: sum(case when points_earned is not null then goals_scored end)
+    format:
+      type: number
+segments:
+  - name: league_table_matches
+    filter: points_earned is not null

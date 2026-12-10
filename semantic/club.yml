@@ -1,0 +1,13 @@
+name: club
+source:
+  table: gold.dim_team
+  connection: warehouse
+primary_key: team_sk
+dimensions:
+  - name: team_name
+    type: string
+  - name: club_label
+    type: string
+    expression: team_name || ' · ' || CAST(team_id AS VARCHAR)
+    label: Club
+    description: Includes provider ID to distinguish namesakes within a league.

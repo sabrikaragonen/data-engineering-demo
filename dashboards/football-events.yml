@@ -1,0 +1,93 @@
+name: Football · Match Events
+description: Recorded goals, cards, substitutions and other events by competition and date.
+connection: warehouse
+model: match_events
+filters:
+  - name: league
+    type: select
+    default: Danish Superliga
+    options:
+      values:
+        - Danish Superliga
+        - Scottish Premiership
+        - La Liga
+        - Süper Lig
+        - Liga MX
+  - name: date_range
+    type: date-range
+    default: all_time
+rows:
+  - widgets:
+      - name: Recorded events
+        type: metric
+        metric: events
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: events
+          type: number
+          format: ',.0f'
+        col: 6
+      - name: Matches with recorded events
+        type: metric
+        metric: matches_with_events
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: matches_with_events
+          type: number
+          format: ',.0f'
+        col: 6
+  - widgets:
+      - name: Events by group
+        type: chart
+        chart: bar
+        dimension: event_type.event_group
+        metrics:
+          - events
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        col: 5
+        sort:
+          - name: events
+            direction: desc
+      - name: Monthly recorded events
+        type: chart
+        chart: line
+        dimension: match_date.month
+        metrics:
+          - events
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        col: 7
+        sort:
+          - name: match_date.month
+            direction: asc

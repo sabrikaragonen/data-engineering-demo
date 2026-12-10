@@ -1,0 +1,15 @@
+name: league
+source:
+  table: gold.dim_league
+  connection: warehouse
+primary_key: league_sk
+dimensions:
+  - name: league_id
+    type: string
+    expression: CAST(league_id AS VARCHAR)
+  - name: league_name
+    type: string
+  - name: competition
+    type: string
+    expression: CASE league_id WHEN 271 THEN 'Danish Superliga' WHEN 501 THEN 'Scottish Premiership' WHEN 119924
+      THEN 'La Liga' WHEN 173537 THEN 'Süper Lig' WHEN 223746 THEN 'Liga MX' ELSE league_name END

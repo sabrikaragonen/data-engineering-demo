@@ -1,0 +1,10 @@
+name: player
+source:
+  table: gold.dim_player
+  connection: warehouse
+primary_key: player_sk
+dimensions:
+  - name: player_label
+    type: string
+    expression: player_name || ' · ' || CAST(player_id AS VARCHAR)
+    label: Player

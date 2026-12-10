@@ -1,0 +1,42 @@
+name: team_transfers
+description: One row per club side per Sportmonks transfer.
+source:
+  table: gold.fct_team_transfers
+  connection: warehouse
+joins:
+  - name: match_date
+    relationship: many_to_one
+    foreign_key: date_sk
+  - name: club
+    relationship: many_to_one
+    foreign_key: team_sk
+  - name: player
+    relationship: many_to_one
+    foreign_key: player_sk
+metrics:
+  - name: completed_transfers
+    description: Distinct completed transfers, regardless of how many sides are present.
+    expression: count(distinct case when transfer_status_sk = 1 then transfer_id end)
+    format:
+      type: number
+  - name: completed_signings
+    description: Completed incoming moves, including loans and returns.
+    expression: count(distinct case when transfer_status_sk = 1 and transfer_type_sk in (1, 3, 5, 7) then transfer_id
+      end)
+    format:
+      type: number
+  - name: known_fees_paid
+    description: Disclosed EUR fees for completed permanent signings, counted on the buyer side.
+    expression: sum(case when transfer_status_sk = 1 and transfer_type_sk = 1 then transfer_fee_eur end)
+    format:
+      type: currency
+      currency: EUR
+  - name: signings_with_fee
+    description: Completed permanent signings with a recorded fee.
+    expression: count(distinct case when transfer_status_sk = 1 and transfer_type_sk = 1 and transfer_fee_eur is
+      not null then transfer_id end)
+    format:
+      type: number
+segments:
+  - name: incoming_moves
+    filter: transfer_status_sk = 1 and transfer_type_sk in (1, 3, 5, 7)

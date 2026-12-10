@@ -1,0 +1,10 @@
+name: event_type
+source:
+  table: gold.dim_match_event_type
+  connection: warehouse
+primary_key: match_event_type_sk
+dimensions:
+  - name: event_group
+    type: string
+  - name: event_type_name
+    type: string

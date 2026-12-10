@@ -1,6 +1,6 @@
 # Football analytics with Bruin
 
-One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The pipeline is in `pipeline/`. Its `assets/` directory groups the warehouse and dashboard share by database. The warehouse files follow their database schemas. The Evidence projects in `dashboards/` consume the gold tables.
+One Bruin pipeline loads Sportmonks and Highlightly data, models it in DuckDB or MotherDuck, and runs data-quality checks. The pipeline is in `pipeline/`. Its `assets/` directory groups the warehouse and dashboard share by database. The warehouse files follow their database schemas. The Evidence projects and DaC dashboards in `dashboards/` consume the gold tables.
 
 Each bronze table has its own runnable asset. Sportmonks fixtures and Highlightly
 match details keep their nested payloads as JSON. Sportmonks seasons are extracted
@@ -21,6 +21,26 @@ bruin validate pipeline
 ```
 
 This smoke run creates `football.duckdb` with the bronze schemas, reference data and models. It needs no API keys. The production quality checks require a populated warehouse, so the smoke run executes the main assets only. The initial run bypasses SQL preflight because the tables it needs to explain are created during the run.
+
+## DaC dashboards
+
+The DaC YAML files in [`dashboards/`](dashboards/) sit alongside the Evidence project directories. Each dashboard uses a Bruin model in [`semantic/`](semantic/) backed by the corresponding gold fact.
+
+- [Matches and league points](dashboards/football-matches.yml) → `team_matches`
+- [Player performance](dashboards/football-players.yml) → `player_appearances`
+- [Match events](dashboards/football-events.yml) → `match_events`
+- [Match predictions](dashboards/football-predictions.yml) → `match_predictions`
+- [Transfers](dashboards/football-transfers.yml) → `team_transfers`
+
+After the local pipeline run, install the [DaC CLI](https://getbruin.com/docs/dac/getting-started/quickstart.html) and run from the repository root.
+
+```sh
+bruin semantic validate semantic --connection warehouse
+dac --config .bruin-dac.yml check --dir .
+dac --config .bruin-dac.yml serve --dir .
+```
+
+`.bruin-dac.yml` opens the local warehouse read-only so widgets can query it in parallel. A local smoke run creates the tables. Load feed data to populate the charts. For MotherDuck, pass a Bruin config whose default environment contains a `warehouse` connection with read access to the gold tables.
 
 ## Load football data
 

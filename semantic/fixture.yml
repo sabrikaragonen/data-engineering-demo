@@ -1,0 +1,10 @@
+name: fixture
+source:
+  table: gold.dim_match
+  connection: warehouse
+primary_key: match_sk
+dimensions:
+  - name: fixture_label
+    type: string
+    expression: match_name || ' · ' || CAST(match_id AS VARCHAR)
+    label: Fixture

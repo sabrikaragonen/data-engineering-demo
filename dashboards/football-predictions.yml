@@ -1,0 +1,84 @@
+name: Football · Match Predictions
+description: Stored pre-match probabilities and expected points for each club side.
+connection: warehouse
+model: match_predictions
+filters:
+  - name: league
+    type: select
+    default: Danish Superliga
+    options:
+      values:
+        - Danish Superliga
+        - Scottish Premiership
+        - La Liga
+        - Süper Lig
+        - Liga MX
+  - name: date_range
+    type: date-range
+    default: all_time
+rows:
+  - widgets:
+      - name: Fixtures with a prediction
+        type: metric
+        metric: predicted_matches
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: predicted_matches
+          type: number
+          format: ',.0f'
+        col: 12
+  - widgets:
+      - name: Fixture probabilities by club
+        type: table
+        dimensions:
+          - name: match_date.date
+          - name: fixture.fixture_label
+          - name: club.club_label
+        metrics:
+          - win_probability
+          - draw_probability
+          - loss_probability
+          - expected_points
+        filters:
+          - dimension: league.competition
+            operator: equals
+            value: '{{ filters.league }}'
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        sort:
+          - name: match_date.date
+            direction: desc
+          - name: fixture.fixture_label
+            direction: asc
+        limit: 100
+        columns:
+          - name: match_date_date
+            label: Match date
+          - name: fixture_fixture_label
+            label: Fixture
+          - name: club_club_label
+            label: Club
+          - name: win_probability
+            label: Win
+            number: .1%
+          - name: draw_probability
+            label: Draw
+            number: .1%
+          - name: loss_probability
+            label: Loss
+            number: .1%
+          - name: expected_points
+            label: Expected points
+            number: .2f
+        col: 12

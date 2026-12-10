@@ -1,0 +1,48 @@
+name: match_predictions
+description: One row per team side per fixture with a stored pre-match prediction.
+source:
+  table: gold.fct_match_predictions
+  connection: warehouse
+joins:
+  - name: match_date
+    relationship: many_to_one
+    foreign_key: date_sk
+  - name: league
+    relationship: many_to_one
+    foreign_key: league_sk
+  - name: club
+    relationship: many_to_one
+    foreign_key: team_sk
+  - name: fixture
+    relationship: many_to_one
+    foreign_key: match_sk
+metrics:
+  - name: predicted_matches
+    description: Distinct fixtures with a prediction, across both sides.
+    expression: count(distinct case when match_sk > 0 then match_sk end)
+    format:
+      type: number
+  - name: win_probability
+    description: Mean model probability of a win for the selected side or group.
+    expression: avg(win_probability)
+    format:
+      type: percentage
+      decimals: 1
+  - name: draw_probability
+    description: Mean model probability of a draw for the selected side or group.
+    expression: avg(draw_probability)
+    format:
+      type: percentage
+      decimals: 1
+  - name: loss_probability
+    description: Mean model probability of a loss for the selected side or group.
+    expression: avg(loss_probability)
+    format:
+      type: percentage
+      decimals: 1
+  - name: expected_points
+    description: Average pre-match expected points per team appearance.
+    expression: avg(predicted_points)
+    format:
+      type: decimal
+      decimals: 2

@@ -1,0 +1,11 @@
+name: match_date
+source:
+  table: gold.dim_date
+  connection: warehouse
+primary_key: date_sk
+dimensions:
+  - name: date
+    type: time
+  - name: month
+    type: time
+    expression: CAST(date_trunc('month', date) AS DATE)

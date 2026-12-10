@@ -1,0 +1,107 @@
+name: Football · Transfers
+description: Completed Sportmonks transfers. Disclosed permanent signing fees are counted on the buyer side.
+connection: warehouse
+model: team_transfers
+filters:
+  - name: date_range
+    type: date-range
+    default: all_time
+rows:
+  - widgets:
+      - name: Completed transfers
+        type: metric
+        metric: completed_transfers
+        filters:
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: completed_transfers
+          type: number
+          format: ',.0f'
+        col: 4
+      - name: Signings with a disclosed fee
+        type: metric
+        metric: signings_with_fee
+        filters:
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: signings_with_fee
+          type: number
+          format: ',.0f'
+        col: 4
+      - name: Disclosed fees paid
+        type: metric
+        metric: known_fees_paid
+        filters:
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        value:
+          field: known_fees_paid
+          type: number
+          format:
+            currency: EUR
+            decimals: 0
+        col: 4
+  - widgets:
+      - name: Monthly completed transfers
+        type: chart
+        chart: line
+        dimension: match_date.month
+        metrics:
+          - completed_transfers
+        filters:
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        col: 12
+        sort:
+          - name: match_date.month
+            direction: asc
+  - widgets:
+      - name: Incoming moves by club
+        type: table
+        dimensions:
+          - name: club.club_label
+        metrics:
+          - completed_signings
+          - signings_with_fee
+          - known_fees_paid
+        filters:
+          - dimension: match_date.date
+            operator: between
+            value:
+              start: '{{ filters.date_range.start }}'
+              end: '{{ filters.date_range.end }}'
+        sort:
+          - name: completed_signings
+            direction: desc
+          - name: known_fees_paid
+            direction: desc
+        limit: 30
+        columns:
+          - name: club_club_label
+            label: Club
+          - name: completed_signings
+            label: Incoming moves
+          - name: signings_with_fee
+            label: Disclosed fees
+          - name: known_fees_paid
+            label: Fees paid
+            number:
+              currency: EUR
+              decimals: 0
+        col: 12
+        segments:
+          - incoming_moves

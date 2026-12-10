@@ -1,0 +1,26 @@
+name: match_events
+description: One row per recorded match event.
+source:
+  table: gold.fct_match_events
+  connection: warehouse
+joins:
+  - name: match_date
+    relationship: many_to_one
+    foreign_key: date_sk
+  - name: league
+    relationship: many_to_one
+    foreign_key: league_sk
+  - name: event_type
+    relationship: many_to_one
+    foreign_key: match_event_type_sk
+metrics:
+  - name: events
+    description: Number of recorded events. Source coverage can vary by fixture.
+    expression: sum(event_count)
+    format:
+      type: number
+  - name: matches_with_events
+    description: Distinct fixtures with at least one recorded event in this selection.
+    expression: count(distinct case when match_sk > 0 then match_sk end)
+    format:
+      type: number
