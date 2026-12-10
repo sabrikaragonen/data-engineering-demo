@@ -1,0 +1,8 @@
+default_environment: local
+environments:
+  local:
+    connections:
+      duckdb:
+        - name: warehouse
+          path: ./football.duckdb
+          read_only: true
