@@ -26,6 +26,11 @@ custom_checks:
 - name: unique_grain
   count: 0
   query: SELECT 1 FROM gold.dim_match_event_type GROUP BY event_type_code, event_sub_type_code HAVING count(*) > 1
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT match_event_type_sk FROM gold.dim_match_event_type)
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

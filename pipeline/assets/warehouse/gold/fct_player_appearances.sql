@@ -31,6 +31,7 @@ depends:
 - silver.is_match_finished
 - silver.league_local_tz
 - silver.stages
+- gold.fct_team_matches
 columns:
 - name: match_sk
   checks:
@@ -69,6 +70,75 @@ custom_checks:
 - name: unique_grain
   count: 0
   query: SELECT 1 FROM gold.fct_player_appearances GROUP BY match_sk, player_sk, team_sk HAVING count(*) > 1
+- name: assert_fct_player_appearances_fk_integrity
+  query: |-
+    -- For real appearances (not sentinel rows), player_sk, team_sk, and match_sk
+    -- must resolve to real dimension rows (not Unknown/-1).
+    SELECT 'player_sk' AS fk, match_sk, player_sk FROM gold.fct_player_appearances
+    WHERE match_sk > 0 AND player_sk = -1
+    UNION ALL
+    SELECT 'team_sk',   match_sk, player_sk FROM gold.fct_player_appearances
+    WHERE match_sk > 0 AND team_sk = -1
+    UNION ALL
+    SELECT 'match_sk',  match_sk, player_sk FROM gold.fct_player_appearances
+    WHERE player_sk > 0 AND match_sk = -1
+  count: 0
+- name: assert_gk_goals_conceded_reconcile
+  query: |-
+    -- Goalkeeper goals_conceded summed per team-match must equal the team's
+    -- goals_conceded in fct_team_matches. Guards the goals_against_team event
+    -- derivation (issue #427: own-goal misattribution + excluded penalties).
+    -- Severity warn: ~34 team-matches have residual event-stream gaps (missing
+    -- or team-misattributed goal events in the source) that cannot be derived.
+    WITH gk_conceded AS (
+        SELECT match_sk, team_sk, SUM(goals_conceded) AS gk_goals_conceded
+        FROM gold.fct_player_appearances
+        WHERE goals_conceded IS NOT NULL AND match_sk > 0
+        GROUP BY match_sk, team_sk
+    )
+    SELECT
+        g.match_sk,
+        g.team_sk,
+        g.gk_goals_conceded,
+        t.goals_conceded AS team_goals_conceded
+    FROM gk_conceded g
+    JOIN gold.fct_team_matches t
+        ON t.match_sk = g.match_sk AND t.team_sk = g.team_sk
+    WHERE g.gk_goals_conceded != t.goals_conceded
+  count: 0
+  blocking: false
+- name: assert_no_negative_player_stats
+  query: |-
+    -- All player counting stats must be non-negative. Negative values indicate
+    -- a corrupted type_id pivot or bad API data.
+    SELECT match_sk, player_sk, col
+    FROM gold.fct_player_appearances
+    UNPIVOT (val FOR col IN (
+        goals_scored, own_goals, assists,
+        shots_total, shots_on_target, shots_off_target, shots_blocked,
+        passes_total, passes_accurate, key_passes,
+        tackles, clearances, interceptions, aerials_won, aerials_lost, blocks,
+        duels_total, duels_won, dribbles_attempts, dribbles_completed,
+        fouls_committed, fouls_drawn, yellow_cards, red_cards, offsides,
+        minutes_played
+    ))
+    WHERE val < 0
+  count: 0
+- name: assert_player_minutes_in_range
+  query: |-
+    -- Player minutes must be between 0 and 120 (90 min + 30 min extra time).
+    -- Values outside this range indicate a data pipeline error.
+    SELECT match_sk, player_sk, minutes_played
+    FROM gold.fct_player_appearances
+    WHERE minutes_played < 0 OR minutes_played > 120
+  count: 0
+- name: assert_min_row_count
+  query: |-
+    SELECT COUNT(*) AS actual, 20000 AS min_expected
+    FROM gold.fct_player_appearances
+    WHERE match_sk > 0
+    HAVING COUNT(*) < 20000
+  count: 0
 @bruin */
 
 WITH finished_fixtures AS (

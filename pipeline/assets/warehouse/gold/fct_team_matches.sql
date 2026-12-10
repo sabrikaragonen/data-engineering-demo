@@ -216,6 +216,197 @@ custom_checks:
 - name: unique_grain
   count: 0
   query: SELECT 1 FROM gold.fct_team_matches GROUP BY match_sk, team_side_sk HAVING count(*) > 1
+- name: assert_completed_matches_have_fact_rows
+  query: |-
+    -- Every match in dim_match with a known result must have rows in fct_team_matches.
+    -- A missing match means a broken incremental load silently dropped finished data.
+    SELECT dm.match_sk, dm.match_name
+    FROM gold.dim_match dm
+    WHERE dm.match_sk > 0
+      AND dm.match_status IN ('Full Time', 'After Extra Time', 'After Penalties')
+      AND dm.match_sk NOT IN (SELECT DISTINCT match_sk FROM gold.fct_team_matches WHERE match_sk > 0)
+  count: 0
+- name: assert_fct_team_matches_fk_integrity
+  query: |-
+    -- For completed matches (result is Win/Draw/Loss), core dimension FKs must resolve
+    -- to real rows (not Unknown/-1). team_sk, opponent_team_sk, match_sk, and
+    -- stadium_sk falling back to -1 indicates a broken join that would corrupt reporting.
+    SELECT 'team_sk'          AS fk, match_sk FROM gold.fct_team_matches
+    WHERE match_result_sk IN (1, 2, 3) AND team_sk = -1
+    UNION ALL
+    SELECT 'opponent_team_sk', match_sk FROM gold.fct_team_matches
+    WHERE match_result_sk IN (1, 2, 3) AND opponent_team_sk = -1
+    UNION ALL
+    SELECT 'match_sk',         match_sk FROM gold.fct_team_matches
+    WHERE match_result_sk IN (1, 2, 3) AND match_sk = -1
+    UNION ALL
+    -- stadium_sk resolving to Unknown is only a defect when the source actually
+    -- recorded a venue. Highlightly publishes a ground for roughly a third of its
+    -- fixtures, so asserting a stadium on every finished match would be asserting
+    -- one provider's data completeness, not referential integrity. This checks the
+    -- join instead: a venue was named, yet no dimension member was found.
+    SELECT 'stadium_sk',       f.match_sk
+    FROM gold.fct_team_matches f
+    JOIN gold.dim_match dm ON dm.match_sk = f.match_sk
+    JOIN silver.fixtures fx ON fx.id = dm.match_id AND fx._source = dm._source
+    WHERE f.match_result_sk IN (1, 2, 3)
+      AND f.stadium_sk = -1
+      AND fx.venue_name IS NOT NULL
+  count: 0
+- name: assert_fct_two_rows_per_match
+  query: |-
+    -- Every completed match must have exactly 2 rows in fct_team_matches: home + away.
+    -- Violations indicate a broken incremental merge or missing participant data.
+    SELECT match_sk, count(*) AS row_count
+    FROM gold.fct_team_matches
+    WHERE match_sk > 0
+    GROUP BY match_sk
+    HAVING count(*) != 2
+  count: 0
+- name: assert_ht_goals_leq_ft_goals
+  query: |-
+    -- Halftime goals scored/conceded can never exceed fulltime totals.
+    -- Warn only: 3 Sportmonks fixtures have known corrupted score data (same as silver halftime test).
+
+    SELECT match_sk, team_sk, goals_ht_scored, goals_scored, goals_ht_conceded, goals_conceded
+    FROM gold.fct_team_matches
+    WHERE match_result_sk IN (1, 2, 3)
+      AND (
+          (goals_ht_scored   IS NOT NULL AND goals_ht_scored   > goals_scored)
+       OR (goals_ht_conceded IS NOT NULL AND goals_ht_conceded > goals_conceded)
+      )
+  count: 0
+  blocking: false
+- name: assert_liga_mx_knockout_shape
+  query: |-
+    -- Liga MX's liguilla has a fixed shape: four quarter-final ties, two
+    -- semi-final ties and one final, each played over two legs - 8, 4 and 2
+    -- matches. Any tournament that has reached the knockout stage must show
+    -- exactly that.
+    --
+    -- This is a structural check on the round conformance, not on the source. The
+    -- provider has already mislabelled a tournament's play-in matches as
+    -- "Semi-finals" and "Final" (Apertura 2025, corrected by seed); had this test
+    -- existed then, it would have caught it as 6 semi-finals and 3 finals.
+    --
+    -- The play-in is deliberately NOT asserted: its size changes with the format
+    -- (four repechaje matches through 2022/23, three play-in matches since), and
+    -- one tournament is missing it at source entirely.
+    WITH knockout_shape AS (
+        SELECT
+            d.season_mexico                     AS tournament,
+            dm.match_round_type,
+            COUNT(DISTINCT f.match_sk)          AS matches
+        FROM gold.fct_team_matches f
+        JOIN gold.dim_match  dm ON dm.match_sk  = f.match_sk
+        JOIN gold.dim_date   d  ON d.date_sk    = f.date_sk
+        JOIN gold.dim_league dl ON dl.league_sk = f.league_sk
+        WHERE dl.league_id = 223746
+          AND dm.match_round_type IN ('Quarter-finals', 'Semi-finals', 'Final')
+          AND d.season_mexico IS NOT NULL
+        GROUP BY 1, 2
+    )
+    SELECT tournament, match_round_type, matches
+    FROM knockout_shape
+    WHERE matches != CASE match_round_type
+                         WHEN 'Quarter-finals' THEN 8
+                         WHEN 'Semi-finals'    THEN 4
+                         WHEN 'Final'          THEN 2
+                     END
+  count: 0
+- name: assert_no_negative_match_stats
+  query: |-
+    -- All match-level counting stats must be non-negative.
+    SELECT 'goals_scored'    AS col, match_sk, team_sk FROM gold.fct_team_matches WHERE goals_scored    < 0
+    UNION ALL
+    SELECT 'goals_conceded',           match_sk, team_sk FROM gold.fct_team_matches WHERE goals_conceded  < 0
+    UNION ALL
+    SELECT 'goals_ht_scored',          match_sk, team_sk FROM gold.fct_team_matches WHERE goals_ht_scored < 0
+    UNION ALL
+    SELECT 'goals_ht_conceded',        match_sk, team_sk FROM gold.fct_team_matches WHERE goals_ht_conceded < 0
+    UNION ALL
+    SELECT 'corner_kicks',             match_sk, team_sk FROM gold.fct_team_matches WHERE corner_kicks    < 0
+    UNION ALL
+    SELECT 'yellow_cards',             match_sk, team_sk FROM gold.fct_team_matches WHERE yellow_cards    < 0
+    UNION ALL
+    SELECT 'red_cards',                match_sk, team_sk FROM gold.fct_team_matches WHERE red_cards       < 0
+    UNION ALL
+    SELECT 'ball_possession_pct',      match_sk, team_sk FROM gold.fct_team_matches WHERE ball_possession_pct < 0
+  count: 0
+- name: assert_no_uniformly_zero_measures
+  query: |-
+    -- No measure may be zero on every recorded row of an entire league.
+    --
+    -- This is the check that would have caught #482. Half-time goals were 0 on all
+    -- 13,018 rows of the three Highlightly leagues, because the provider publishes
+    -- no half-time score and the missing value was COALESCEd to zero. Nothing else
+    -- could catch it: 0 is a legal half-time score, so the column looked recorded,
+    -- looked plausible, and answered "level at the break" for 100% of matches.
+    --
+    -- The general shape of that trap is a measure the feed omits whose zero is
+    -- believable, so the assertion is made over every measure at once rather than
+    -- the two that happened to fail. A league that genuinely never records a
+    -- measure leaves it NULL and is not counted here - that is the contract.
+    --
+    -- The extra-time pair is excluded: a league whose format has no knockout round
+    -- plays no extra time, so all-zero is the true answer for Denmark, Scotland,
+    -- La Liga and the Süper Lig. Liga MX has a liguilla and does report them.
+    --
+    -- The 100-row floor keeps a league in its first weeks from failing on a measure
+    -- that simply has not happened yet.
+    WITH measures AS (
+        UNPIVOT (
+            SELECT * EXCLUDE (
+                date_sk, time_sk, team_sk, opponent_team_sk, stadium_sk, referee_sk,
+                match_sk, coach_sk, formation_sk, team_side_sk, match_result_sk,
+                goals_scored_extra_time, goals_conceded_extra_time
+            )
+            FROM gold.fct_team_matches
+            WHERE match_result_sk IN (1, 2, 3)
+        )
+        ON COLUMNS (* EXCLUDE (league_sk))
+        INTO NAME measure VALUE value
+    )
+    SELECT
+        league_sk,
+        measure,
+        COUNT(value) AS recorded_rows
+    FROM measures
+    GROUP BY league_sk, measure
+    HAVING COUNT(value) > 100
+       AND MAX(value) = 0
+  count: 0
+- name: assert_points_earned_consistency
+  query: |-
+    -- Win → 3 pts, Draw → 1 pt, Loss → 0 pts. Any violation means corrupted fact data.
+    SELECT match_sk, team_side_sk, goals_scored, goals_conceded, points_earned
+    FROM gold.fct_team_matches
+    WHERE points_earned IS NOT NULL
+      AND NOT (
+          (goals_scored > goals_conceded AND points_earned = 3) OR
+          (goals_scored = goals_conceded AND points_earned = 1) OR
+          (goals_scored < goals_conceded AND points_earned = 0)
+      )
+  count: 0
+- name: assert_possession_sums_to_100
+  query: |-
+    -- Home + away possession must sum to 100% per match (within 1pp rounding tolerance).
+    -- Only checked when both teams report possession (i.e. count = 2 non-NULL rows).
+    SELECT match_sk, sum(ball_possession_pct) AS total_possession
+    FROM gold.fct_team_matches
+    WHERE ball_possession_pct IS NOT NULL
+      AND match_sk > 0
+    GROUP BY match_sk
+    HAVING count(*) = 2
+       AND abs(sum(ball_possession_pct) - 100) > 1
+  count: 0
+- name: assert_min_row_count
+  query: |-
+    SELECT COUNT(*) AS actual, 2000 AS min_expected
+    FROM gold.fct_team_matches
+    WHERE match_sk > 0
+    HAVING COUNT(*) < 2000
+  count: 0
 @bruin */
 
 WITH fixtures_with_result AS (

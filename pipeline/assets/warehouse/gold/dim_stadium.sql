@@ -26,6 +26,11 @@ custom_checks:
 - name: unique_grain
   count: 0
   query: SELECT 1 FROM gold.dim_stadium WHERE stadium_sk > 0 GROUP BY stadium_key, _source HAVING count(*) > 1
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT stadium_sk FROM gold.dim_stadium)
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

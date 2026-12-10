@@ -70,6 +70,10 @@ jobs:
               echo "FOOTBALL_SHARE_DATABASE must name a separate database." >&2
               exit 1
             fi
-            args+=(--var "$(jq -nc --arg db "$FOOTBALL_SHARE_DATABASE" '{publish_share:true, share_database:$db}')")
           fi
-          bruin run "${args[@]}" pipeline
+
+          bruin run "${args[@]}" --exclude-tag publish pipeline
+          if [[ -n "$FOOTBALL_SHARE_DATABASE" ]]; then
+            bruin run "${args[@]}" --only main --tag publish \
+              --var "$(jq -nc --arg db "$FOOTBALL_SHARE_DATABASE" '{publish_share:true, share_database:$db}')" pipeline
+          fi

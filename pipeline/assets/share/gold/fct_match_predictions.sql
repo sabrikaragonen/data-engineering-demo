@@ -3,7 +3,6 @@ name: share.gold.fct_match_predictions
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.fct_match_predictions
 @bruin */
 

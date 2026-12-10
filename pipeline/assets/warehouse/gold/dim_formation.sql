@@ -8,6 +8,12 @@ columns:
   checks:
   - name: not_null
   - name: unique
+custom_checks:
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT formation_sk FROM gold.dim_formation)
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

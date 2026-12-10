@@ -36,6 +36,18 @@ custom_checks:
   count: 0
   query: SELECT 1 FROM gold.dim_match WHERE match_type NOT IN ('Regular League', 'Knockout', 'Unknown Match Type', 'Not Applicable
     Match Type')
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT match_sk FROM gold.dim_match)
+  count: 0
+- name: assert_min_row_count
+  query: |-
+    SELECT COUNT(*) AS actual, 1000 AS min_expected
+    FROM gold.dim_match
+    WHERE match_sk > 0
+    HAVING COUNT(*) < 1000
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

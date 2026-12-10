@@ -3,7 +3,6 @@ name: share.gold.dim_stadium
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.dim_stadium
 @bruin */
 

@@ -16,6 +16,11 @@ custom_checks:
   count: 0
   query: SELECT 1 FROM gold.dim_match_result WHERE match_result NOT IN ('Win', 'Draw', 'Loss', 'Pending', 'Unknown Match Result',
     'Not Applicable Match Result')
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT match_result_sk FROM gold.dim_match_result)
+  count: 0
 @bruin */
 
 SELECT  1 AS match_result_sk, 'Win'                      AS match_result

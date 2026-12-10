@@ -42,6 +42,11 @@ custom_checks:
   count: 0
   query: SELECT 1 FROM gold.dim_match_minute WHERE minute_bucket NOT IN ('0-15', '16-30', '31-45', '45+', '46-60', '61-75',
     '76-90', '90+', 'Extra Time', 'Unknown Minute Bucket', 'Not Applicable Minute Bucket')
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT match_minute_sk FROM gold.dim_match_minute)
+  count: 0
 @bruin */
 
 -- When-inside-the-match at match-clock grain: one row per displayed minute,

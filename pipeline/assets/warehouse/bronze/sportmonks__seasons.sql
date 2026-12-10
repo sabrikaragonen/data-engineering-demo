@@ -5,6 +5,11 @@ materialization:
   type: table
 depends:
   - bronze.sportmonks__league
+custom_checks:
+- name: sportmonks__seasons_freshness
+  query: SELECT 1 FROM bronze.sportmonks__seasons HAVING coalesce(max(_ingested_at) < current_timestamp - INTERVAL '49 hours',
+    true)
+  count: 0
 @bruin */
 
 SELECT

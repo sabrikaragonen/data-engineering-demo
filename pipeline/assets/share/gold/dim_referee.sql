@@ -3,7 +3,6 @@ name: share.gold.dim_referee
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.dim_referee
 @bruin */
 

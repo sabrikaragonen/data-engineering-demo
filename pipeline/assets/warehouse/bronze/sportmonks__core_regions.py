@@ -22,6 +22,11 @@ columns:
     type: timestamp
 secrets:
   - key: warehouse
+custom_checks:
+- name: sportmonks__core_regions_freshness
+  query: SELECT 1 FROM bronze.sportmonks__core_regions HAVING coalesce(max(_ingested_at) < current_timestamp - INTERVAL '49
+    hours', true)
+  count: 0
 @bruin """
 
 from pipeline.helpers.bronze_schema import raw_json_rows

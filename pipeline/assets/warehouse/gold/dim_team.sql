@@ -30,6 +30,18 @@ custom_checks:
 - name: team_short_name_not_null
   count: 0
   query: SELECT 1 FROM gold.dim_team WHERE (team_sk > 0) AND team_short_name IS NULL
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT team_sk FROM gold.dim_team)
+  count: 0
+- name: assert_min_row_count
+  query: |-
+    SELECT COUNT(*) AS actual, 10 AS min_expected
+    FROM gold.dim_team
+    WHERE team_sk > 0
+    HAVING COUNT(*) < 10
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

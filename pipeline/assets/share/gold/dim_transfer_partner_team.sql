@@ -3,7 +3,6 @@ name: share.gold.dim_transfer_partner_team
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.dim_transfer_partner_team
 @bruin */
 

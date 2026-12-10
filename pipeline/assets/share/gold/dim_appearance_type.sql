@@ -3,7 +3,6 @@ name: share.gold.dim_appearance_type
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.dim_appearance_type
 @bruin */
 

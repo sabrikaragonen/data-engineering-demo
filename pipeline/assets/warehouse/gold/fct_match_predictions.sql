@@ -61,6 +61,51 @@ custom_checks:
 - name: unique_grain
   count: 0
   query: SELECT 1 FROM gold.fct_match_predictions GROUP BY match_sk, team_side_sk HAVING count(*) > 1
+- name: assert_fct_match_predictions_fk_integrity
+  query: |-
+    -- Every prediction must resolve to real dimension rows (not Unknown/-1).
+    -- An unresolved FK means the producer predicted a fixture the warehouse does
+    -- not know, or a dimension join broke — either way the prediction would
+    -- otherwise vanish or mislead silently in reporting.
+    SELECT 'date_sk'          AS fk, match_sk FROM gold.fct_match_predictions
+    WHERE date_sk = -1
+    UNION ALL
+    SELECT 'team_sk',          match_sk FROM gold.fct_match_predictions
+    WHERE team_sk = -1
+    UNION ALL
+    SELECT 'opponent_team_sk', match_sk FROM gold.fct_match_predictions
+    WHERE opponent_team_sk = -1
+    UNION ALL
+    SELECT 'league_sk',        match_sk FROM gold.fct_match_predictions
+    WHERE league_sk = -1
+    UNION ALL
+    SELECT 'match_sk',         match_sk FROM gold.fct_match_predictions
+    WHERE match_sk = -1
+  count: 0
+- name: assert_fct_match_predictions_two_rows_per_match
+  query: |-
+    -- Every predicted match must have exactly 2 rows: home + away perspective.
+    -- One row means a missing participant leg; more means a broken incremental merge.
+    SELECT match_sk, count(*) AS row_count
+    FROM gold.fct_match_predictions
+    WHERE match_sk > 0
+    GROUP BY match_sk
+    HAVING count(*) != 2
+  count: 0
+- name: assert_fct_match_predictions_valid_probabilities
+  query: |-
+    -- A prediction row is only trustworthy if its probabilities are possible:
+    -- each within [0, 1], the three summing to 1, and predicted_points consistent
+    -- with them (3·win + 1·draw). Violations mean producer garbage reached gold
+    -- and must block the publish.
+    SELECT match_sk, team_side_sk, win_probability, draw_probability, loss_probability, predicted_points
+    FROM gold.fct_match_predictions
+    WHERE win_probability  NOT BETWEEN 0 AND 1
+       OR draw_probability NOT BETWEEN 0 AND 1
+       OR loss_probability NOT BETWEEN 0 AND 1
+       OR ABS(win_probability + draw_probability + loss_probability - 1) > 0.001
+       OR ABS(predicted_points - (3 * win_probability + draw_probability)) > 0.001
+  count: 0
 @bruin */
 
 -- Pre-match win/draw/loss probabilities at team-side grain: two rows per

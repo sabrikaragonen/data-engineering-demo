@@ -20,7 +20,7 @@ bruin run --no-validation --workers 1 --only main --var ingest=false pipeline
 bruin validate pipeline
 ```
 
-This smoke run creates `football.duckdb` with the bronze schemas, reference data and models. It needs no API keys. The production quality checks require a populated warehouse, so the smoke run executes the main assets only. The initial run bypasses SQL preflight because the tables it needs to explain are created during the run.
+This smoke run creates `football.duckdb` with the bronze schemas, reference data and models. It needs no API keys. The asset checks include production freshness and volume thresholds, so the smoke run executes the main tasks only. The initial run bypasses SQL preflight because the tables it needs to explain are created during the run.
 
 ## DaC dashboards
 
@@ -91,21 +91,24 @@ If you schedule the pipeline through Bruin Cloud, use that as the scheduler for 
 
 `pipeline/assets/warehouse/` builds the warehouse. `pipeline/assets/share/gold/`
 copies the selected gold relations into a separate database as physical tables.
-Each copy waits for its source and the warehouse quality checks. Add a SQL asset
-to publish a new gold table. Manage retired tables in the share database.
+Each copy depends on its source asset. Freshness, table integrity and reconciliation
+checks are declared on the asset they validate. Add a SQL asset to publish a
+new gold table. Manage retired tables in the share database.
 
 Set the GitHub Actions variable `FOOTBALL_SHARE_DATABASE` to enable publishing.
 The warehouse token needs write access to that database and permission to create
 it when it is missing. Keep the Evidence apps pointed at the MotherDuck share.
 
-To run through the same DAG outside GitHub Actions:
+The scheduled workflow runs the warehouse and its checks before publishing.
+To use the same sequence outside GitHub Actions:
 
 ```sh
 bruin run --environment motherduck --no-validation --workers 1 --apply-interval-modifiers \
+  --exclude-tag publish pipeline
+bruin run --environment motherduck --no-validation --workers 1 --only main --tag publish \
   --var '{"publish_share":true,"share_database":"superligaen_public"}' pipeline
 ```
 
 For local verification, use `share_storage=duckdb` to create a separate
 `<share_database>.duckdb` file. Compare warehouse tables across environments with
-`bruin data-diff`. The quality gate lives in
-`pipeline/assets/warehouse/meta/quality_checks.sql`.
+`bruin data-diff`.

@@ -7,6 +7,16 @@ depends:
 - bronze.highlightly__matches
 - bronze.sportmonks__fixtures
 - silver.highlightly_team_overrides
+custom_checks:
+- name: assert_fixture_participants_two_per_match
+  query: |-
+    -- Every fixture must have exactly 2 participants: one home, one away.
+    -- Fewer means a team went missing from the API response.
+    SELECT fixture_id, count(*) AS participant_count
+    FROM silver.fixture_participants
+    GROUP BY fixture_id
+    HAVING count(*) != 2
+  count: 0
 @bruin */
 
 WITH src AS MATERIALIZED (

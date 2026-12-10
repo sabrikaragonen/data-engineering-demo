@@ -18,6 +18,11 @@ custom_checks:
 - name: transfer_direction_accepted_values
   count: 0
   query: SELECT 1 FROM gold.dim_transfer_type WHERE transfer_direction NOT IN ('Incoming', 'Outgoing', 'Unknown', 'Not Applicable')
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT transfer_type_sk FROM gold.dim_transfer_type)
+  count: 0
 @bruin */
 
 -- Transfer mechanism + direction in one mini-dimension. transfer_type_name is

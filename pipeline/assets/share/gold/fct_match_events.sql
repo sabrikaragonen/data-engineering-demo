@@ -3,7 +3,6 @@ name: share.gold.fct_match_events
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.fct_match_events
 @bruin */
 

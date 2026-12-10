@@ -18,6 +18,11 @@ custom_checks:
 - name: date_unique
   count: 0
   query: SELECT 1 FROM gold.dim_date WHERE (date_sk > 0) AND date IS NOT NULL GROUP BY date HAVING count(*) > 1
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT date_sk FROM gold.dim_date)
+  count: 0
 @bruin */
 
 -- One row per calendar date. Season boundaries differ per country (and a

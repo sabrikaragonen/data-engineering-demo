@@ -1,5 +1,6 @@
 """ @bruin
 name: bronze.highlightly__matches
+connection: warehouse
 image: python:3.12
 interval_modifiers:
   start: -6d
@@ -8,6 +9,11 @@ secrets:
   - key: warehouse
 depends:
   - bronze.highlightly__standings
+custom_checks:
+- name: highlightly__matches_freshness
+  query: SELECT 1 FROM bronze.highlightly__matches HAVING coalesce(max(_ingested_at) < current_timestamp - INTERVAL '49 hours',
+    true)
+  count: 0
 @bruin """
 
 import logging

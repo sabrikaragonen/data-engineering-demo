@@ -1,10 +1,16 @@
 """ @bruin
 name: bronze.sportmonks__stages
+connection: warehouse
 image: python:3.12
 secrets:
   - key: warehouse
 depends:
   - bronze.sportmonks__seasons
+custom_checks:
+- name: sportmonks__stages_freshness
+  query: SELECT 1 FROM bronze.sportmonks__stages HAVING coalesce(max(_ingested_at) < current_timestamp - INTERVAL '49 hours',
+    true)
+  count: 0
 @bruin """
 
 from pipeline.helpers.sportmonks.engine import load_table, prepare_tables

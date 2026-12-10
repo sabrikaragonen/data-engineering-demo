@@ -18,6 +18,11 @@ custom_checks:
   count: 0
   query: SELECT 1 FROM gold.dim_league WHERE (league_sk > 0) AND league_id IS NOT NULL GROUP BY league_id HAVING count(*)
     > 1
+- name: assert_dimension_dummy_rows
+  query: |-
+    SELECT expected_sk FROM (VALUES (-1), (-2)) AS t(expected_sk)
+    WHERE expected_sk NOT IN (SELECT league_sk FROM gold.dim_league)
+  count: 0
 @bruin */
 
 -- Preserve surrogate keys already assigned to business keys.

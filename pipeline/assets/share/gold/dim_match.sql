@@ -3,7 +3,6 @@ name: share.gold.dim_match
 type: duckdb.sql
 tags: [publish]
 depends:
-  - meta.quality_checks
   - gold.dim_match
 @bruin */
 

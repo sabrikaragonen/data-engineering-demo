@@ -28,6 +28,8 @@ depends:
 - silver.league_local_tz
 - silver.stages
 - silver.types
+- gold.fct_team_matches
+- silver.fixture_score_corrections
 columns:
 - name: date_sk
   checks:
@@ -79,6 +81,75 @@ custom_checks:
   count: 0
   query: SELECT 1 FROM gold.fct_match_events GROUP BY match_sk, match_event_type_sk, event_group_sequence HAVING count(*)
     > 1
+- name: assert_fct_match_events_fk_integrity
+  query: |-
+    -- Every event must resolve to a real match, date, league and event type.
+    -- (team/player/referee/minute may legitimately be Unknown or Not Applicable:
+    -- bench cards and situational VAR reviews have no player by nature, and
+    -- contradictory source periods resolve to the Unknown minute.)
+    -- An unresolved match_event_type_sk means the provider introduced a brand-new event
+    -- type that dim_match_event_type must be extended with.
+    SELECT 'match_sk'      AS fk, match_event_type_sk, match_minute_sk FROM gold.fct_match_events
+    WHERE match_sk = -1
+    UNION ALL
+    SELECT 'date_sk',             match_event_type_sk, match_minute_sk FROM gold.fct_match_events
+    WHERE date_sk = -1
+    UNION ALL
+    SELECT 'league_sk',           match_event_type_sk, match_minute_sk FROM gold.fct_match_events
+    WHERE league_sk = -1
+    UNION ALL
+    SELECT 'match_event_type_sk',       match_event_type_sk, match_minute_sk FROM gold.fct_match_events
+    WHERE match_event_type_sk = -1
+  count: 0
+- name: assert_fct_match_events_scores_reconcile
+  query: |-
+    -- Cross-fact conformance: the final running score derived from the event
+    -- stream must equal the goals fct_team_matches reports for the same match.
+    -- A mismatch means missing/unattributed goal events or a broken carry-forward.
+    -- Fixtures with manual score corrections are excluded: their official score
+    -- deliberately disagrees with the raw event stream.
+    WITH corrected_matches AS (
+        SELECT DISTINCT dm.match_sk
+        FROM silver.fixture_score_corrections c
+        JOIN gold.dim_match dm ON dm.match_id = c.fixture_id
+    ),
+    event_scores AS (
+        SELECT
+            match_sk,
+            MAX(home_score_after_event) AS home_goals,
+            MAX(away_score_after_event) AS away_goals
+        FROM gold.fct_match_events
+        WHERE match_sk > 0
+        GROUP BY match_sk
+    ),
+    reported_scores AS (
+        SELECT
+            match_sk,
+            MAX(CASE WHEN team_side_sk = 1 THEN goals_scored END) AS home_goals,
+            MAX(CASE WHEN team_side_sk = 2 THEN goals_scored END) AS away_goals
+        FROM gold.fct_team_matches
+        WHERE match_sk > 0
+        GROUP BY match_sk
+    )
+    SELECT
+        es.match_sk,
+        es.home_goals AS event_home_goals,
+        rs.home_goals AS reported_home_goals,
+        es.away_goals AS event_away_goals,
+        rs.away_goals AS reported_away_goals
+    FROM event_scores es
+    JOIN reported_scores rs ON rs.match_sk = es.match_sk
+    WHERE es.match_sk NOT IN (SELECT match_sk FROM corrected_matches)
+      AND (es.home_goals != rs.home_goals OR es.away_goals != rs.away_goals)
+  count: 0
+  blocking: false
+- name: assert_min_row_count
+  query: |-
+    SELECT COUNT(*) AS actual, 30000 AS min_expected
+    FROM gold.fct_match_events
+    WHERE match_sk > 0
+    HAVING COUNT(*) < 30000
+  count: 0
 @bruin */
 
 -- One row per match event (goal, card, substitution, VAR decision, ...).
