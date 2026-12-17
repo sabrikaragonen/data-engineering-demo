@@ -1,8 +1,6 @@
 /* @bruin
 name: silver.fixture_lineups
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 custom_checks:
@@ -21,6 +19,8 @@ custom_checks:
   count: 0
 @bruin */
 
+{{ stage_fixture_changes('fixture_lineups') }}
+
 -- unique_key is a delete SCOPE, not a row identity: one bronze row carries a
 -- fixture's complete lineup, so re-processing it replaces the whole thing.
 -- Sportmonks publishes a provisional XI before kick-off and reissues the
@@ -31,6 +31,7 @@ custom_checks:
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_lineups', 'sportmonks') }})
 
 )
 
@@ -71,3 +72,5 @@ SELECT
 FROM src AS f,
 unnest(json_transform(f.raw_json::VARCHAR, '{"lineups": ["JSON"]}').lineups) AS t(lu)
 WHERE json_array_length(json_extract(f.raw_json::VARCHAR, '$.lineups')) > 0
+
+{{ replace_fixture_rows('fixture_lineups') }}

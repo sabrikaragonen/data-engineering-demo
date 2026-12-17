@@ -37,7 +37,7 @@ def get_standings(league_id: int, season: int) -> list:
     unwrap it so bronze gets one row per group and the group name (e.g.
     "Liga MX: Apertura") survives at the top level of raw_json.
     A season with no table yet (fixtures published, nothing played) may answer
-    4xx — that is absence of data, not an error.
+    400 or 404.
     """
     try:
         payload = api.get("/standings", {"leagueId": league_id, "season": season})
@@ -45,7 +45,7 @@ def get_standings(league_id: int, season: int) -> list:
             return payload["groups"] or []
         return api.response_rows(payload)
     except requests.HTTPError as exc:
-        if exc.response is not None and 400 <= exc.response.status_code < 500:
+        if exc.response is not None and exc.response.status_code in (400, 404):
             log.info("league %s season %s: no standings available (%d)",
                      league_id, season, exc.response.status_code)
             return []

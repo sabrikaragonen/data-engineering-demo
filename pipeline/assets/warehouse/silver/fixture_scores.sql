@@ -1,8 +1,6 @@
 /* @bruin
 name: silver.fixture_scores
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.highlightly__matches
 - bronze.sportmonks__fixtures
@@ -17,15 +15,16 @@ custom_checks:
     WITH scores AS (
         SELECT
             fixture_id,
+            _source,
             side,
             MAX(CASE WHEN description = 'CURRENT'  THEN goals END) AS goals_ft,
             MAX(CASE WHEN description = '1ST_HALF' THEN goals END) AS goals_ht
         FROM silver.fixture_scores
-        GROUP BY fixture_id, side
+        GROUP BY fixture_id, _source, side
     )
-    SELECT s.fixture_id, s.side, s.goals_ht, s.goals_ft
+    SELECT s.fixture_id, s._source, s.side, s.goals_ht, s.goals_ft
     FROM scores s
-    JOIN silver.fixtures f ON f.id = s.fixture_id
+    JOIN silver.fixtures f ON f.id = s.fixture_id AND f._source = s._source
     WHERE f.state_developer_name IN ('FT', 'FT_PEN', 'AET')
       AND s.goals_ht IS NOT NULL
       AND s.goals_ft IS NOT NULL
@@ -34,13 +33,20 @@ custom_checks:
   blocking: false
 @bruin */
 
+{{ stage_fixture_changes('fixture_scores', 'highlightly__matches') }}
+
 -- unique_key is the natural grain, not the Sportmonks score-row id:
 -- Highlightly has no score ids (its rows carry id NULL), and
 -- (fixture_id, team_id, description) is verified unique for both sources.
 
-WITH src AS MATERIALIZED (
+WITH highlightly AS MATERIALIZED (
+    SELECT id, raw_json, _ingested_at
+    FROM bronze.highlightly__matches
+    WHERE id IN ({{ changed_fixture_ids('fixture_scores', 'highlightly') }})
+), src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_scores', 'sportmonks') }})
 
 )
 
@@ -89,7 +95,7 @@ FROM (
         'home'                                                                    AS side,
         'CURRENT'                                                                 AS description,
         _ingested_at
-    FROM bronze.highlightly__matches
+    FROM highlightly
     WHERE json_extract_string(raw_json, '$.state.score.current') IS NOT NULL
     UNION ALL
     SELECT
@@ -99,7 +105,7 @@ FROM (
         'away',
         'CURRENT',
         _ingested_at
-    FROM bronze.highlightly__matches
+    FROM highlightly
     WHERE json_extract_string(raw_json, '$.state.score.current') IS NOT NULL
     UNION ALL
     SELECT
@@ -109,7 +115,7 @@ FROM (
         'home',
         'PENALTY_SHOOTOUT',
         _ingested_at
-    FROM bronze.highlightly__matches
+    FROM highlightly
     -- json_extract_string, not arrow chains: two arrow-path predicates on the
     -- same column in one WHERE trip a DuckDB rewrite bug (casts raw_json to
     -- numerical) as of 1.x
@@ -123,7 +129,9 @@ FROM (
         'away',
         'PENALTY_SHOOTOUT',
         _ingested_at
-    FROM bronze.highlightly__matches
+    FROM highlightly
     WHERE json_extract_string(raw_json, '$.state.score.penalties') IS NOT NULL
       AND json_extract_string(raw_json, '$.state.description') LIKE 'Finished%'
 ) s
+
+{{ replace_fixture_rows('fixture_scores', true) }}

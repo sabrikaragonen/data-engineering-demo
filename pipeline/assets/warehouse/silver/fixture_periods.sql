@@ -1,15 +1,16 @@
 /* @bruin
 name: silver.fixture_periods
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 @bruin */
 
+{{ stage_fixture_changes('fixture_periods') }}
+
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_periods', 'sportmonks') }})
 
 )
 
@@ -32,3 +33,5 @@ SELECT
 FROM src AS f,
 unnest(json_transform(f.raw_json::VARCHAR, '{"periods": ["JSON"]}').periods) AS t(period)
 WHERE json_array_length(json_extract(f.raw_json::VARCHAR, '$.periods')) > 0
+
+{{ replace_fixture_rows('fixture_periods') }}

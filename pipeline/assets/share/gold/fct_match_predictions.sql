@@ -9,7 +9,7 @@ depends:
 {% if var.publish_share %}
 {{ attach_dashboard_share() }}
 CREATE OR REPLACE TABLE "{{ var.share_database | replace('"', '""') }}".gold.fct_match_predictions AS
-SELECT * FROM query_table(current_database() || '.gold.fct_match_predictions')
+SELECT * FROM {{ warehouse_gold_table("fct_match_predictions") }}
 {% else %}
 SELECT 1;
 {% endif %}

@@ -47,7 +47,7 @@ WITH raw AS (
 ),
 valid AS (
     SELECT * FROM raw
-    WHERE TRY_CAST(cleaned_response AS JSON) IS NOT NULL
+    WHERE json_type(TRY_CAST(cleaned_response AS JSON)) = 'ARRAY'
 ),
 discussions AS (
     SELECT
@@ -60,6 +60,9 @@ discussions AS (
         j.value->>'message'  AS message
     FROM valid r,
          json_each(r.cleaned_response::JSON) j
+    WHERE json_type(j.value->'persona') = 'VARCHAR'
+      AND json_type(j.value->'message') = 'VARCHAR'
+      AND trim(j.value->>'message') <> ''
     QUALIFY ROW_NUMBER() OVER (PARTITION BY r.match_id, j.value->>'persona' ORDER BY r.generated_at DESC) = 1
 )
 SELECT

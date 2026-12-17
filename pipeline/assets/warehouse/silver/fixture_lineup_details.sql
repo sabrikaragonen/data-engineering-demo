@@ -1,11 +1,11 @@
 /* @bruin
 name: silver.fixture_lineup_details
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 @bruin */
+
+{{ stage_fixture_changes('fixture_lineup_details') }}
 
 -- EAV table: one row per player per stat per fixture. Join with silver.types on type_id for metric name.
 -- unique_key is a delete SCOPE for the same reason as fixture_lineups: details
@@ -16,6 +16,7 @@ depends:
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_lineup_details', 'sportmonks') }})
 
 ),
 
@@ -46,3 +47,5 @@ SELECT
     lineups._ingested_at
 FROM lineups,
 unnest(json_transform(lineup_json::VARCHAR, '{"details": ["JSON"]}').details) AS t(d)
+
+{{ replace_fixture_rows('fixture_lineup_details') }}

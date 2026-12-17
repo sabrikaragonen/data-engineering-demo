@@ -81,7 +81,12 @@ def _date_chunks(start: date, end: date, days: int = DATE_CHUNK_DAYS):
 
 
 def _team_ids(conn):
-    return {row[0] for row in conn.execute("SELECT DISTINCT id FROM bronze.sportmonks__teams").fetchall()}
+    teams = {row[0] for row in conn.execute(
+        "SELECT DISTINCT id FROM bronze.sportmonks__teams WHERE id IS NOT NULL"
+    ).fetchall()}
+    if not teams:
+        raise ValueError("Load Sportmonks teams before refreshing team-scoped data")
+    return teams
 
 
 def _base(entry: dict) -> str:
@@ -207,8 +212,9 @@ def _fetch_date_window(conn, entry: dict, from_date: str, to_date: str) -> int:
                                             and carry no league_id, e.g.
                                             transfers)
       date_field    (str, default "starting_at") — field to store as _fixture_date
-    Returns 400 from the API if the window is empty — treated as zero rows.
     """
+    team_filter = entry.get("team_filter", False)
+    team_ids = _team_ids(conn) if team_filter else set()
     records = get_paginated(
         entry["path"].format(from_date=from_date, to_date=to_date),
         endpoint_params(entry),
@@ -216,7 +222,6 @@ def _fetch_date_window(conn, entry: dict, from_date: str, to_date: str) -> int:
     )
 
     league_filter = entry.get("league_filter", True)
-    team_filter   = entry.get("team_filter", False)
     date_field    = entry.get("date_field", "starting_at")
 
     if league_filter:
@@ -224,18 +229,20 @@ def _fetch_date_window(conn, entry: dict, from_date: str, to_date: str) -> int:
     else:
         kept = records
     if team_filter:
-        team_ids = _team_ids(conn)
         kept = [f for f in kept
                 if f.get("from_team_id") in team_ids or f.get("to_team_id") in team_ids]
 
-    rows = [
-        (f["id"], json.dumps(f), f.get("season_id"),
-         (f.get(date_field) or "")[:10] or None,
-         f.get("league_id"))
-        for f in kept
-    ]
-    _delete_scope(conn, entry["table"], "_fixture_date BETWEEN ? AND ?",
-                  [from_date, to_date])
+    rows = {}
+    for record in kept:
+        identifier = record["id"]
+        row = (identifier, json.dumps(record), record.get("season_id"),
+               (record.get(date_field) or "")[:10] or None, record.get("league_id"))
+        if rows.setdefault(identifier, row) != row:
+            raise ValueError(f"Conflicting Sportmonks records for ID {identifier}")
+    # A returned ID may already exist under an earlier date after a reschedule.
+    _delete_scope(conn, entry["table"], "_fixture_date BETWEEN ? AND ? OR id IN (SELECT unnest(?::BIGINT[]))",
+                  [from_date, to_date, list(rows)])
+    rows = list(rows.values())
     insert_batch(conn, entry["table"], rows)
     filtered = len(records) - len(kept)
     if team_filter:

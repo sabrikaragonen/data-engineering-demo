@@ -1,13 +1,13 @@
 /* @bruin
 name: silver.fixture_referees
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.highlightly__match_details
 - bronze.sportmonks__fixtures
 - silver.referee_id_overrides
 @bruin */
+
+{{ stage_fixture_changes('fixture_referees', 'highlightly__match_details') }}
 
 -- unique_key is a delete SCOPE: re-processing a fixture replaces its referee
 -- rows for that source. Highlightly rows carry no ids - referee_id stays NULL
@@ -18,6 +18,7 @@ depends:
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_referees', 'sportmonks') }})
 
 )
 
@@ -58,4 +59,7 @@ SELECT
     'highlightly'                                            AS _source,
     _ingested_at
 FROM bronze.highlightly__match_details
-WHERE json_extract_string(raw_json, '$.referee.name') IS NOT NULL
+WHERE id IN ({{ changed_fixture_ids('fixture_referees', 'highlightly') }})
+  AND json_extract_string(raw_json, '$.referee.name') IS NOT NULL
+
+{{ replace_fixture_rows('fixture_referees', true) }}

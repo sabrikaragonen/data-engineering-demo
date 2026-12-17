@@ -150,14 +150,14 @@ WITH finished_fixtures AS (
         f.starting_at,
         f._source
     FROM silver.fixtures f
-    -- LEFT, not INNER: Highlightly has no stage entity, so an inner join would
-    -- drop its fixtures before the scope macro ever judged them.
+    -- Only Sportmonks supplies lineups to the appearance model.
     LEFT JOIN silver.stages sg ON sg.id = f.stage_id
     LEFT JOIN (
         SELECT DISTINCT fixture_id, _source FROM silver.fixture_scores
         WHERE description = 'CURRENT'
     ) fr ON fr.fixture_id = f.id AND fr._source = f._source
-    WHERE silver.is_match_finished(f._source, f.state_developer_name, f.state_name,
+    WHERE f._source = 'sportmonks'
+      AND silver.is_match_finished(f._source, f.state_developer_name, f.state_name,
                                fr.fixture_id IS NOT NULL)
       -- League matches only; what counts varies by league (see the macro)
       AND silver.is_league_match(f.league_id, sg.type_developer_name)
@@ -165,6 +165,7 @@ WITH finished_fixtures AS (
 participants AS (
     SELECT fixture_id, team_id, location
     FROM silver.fixture_participants
+    WHERE _source = 'sportmonks'
 ),
 team_context AS (
     SELECT
@@ -183,6 +184,7 @@ team_scores AS (
         team_id,
         MAX(CASE WHEN description = 'CURRENT' THEN goals END) AS goals
     FROM silver.fixture_scores
+    WHERE _source = 'sportmonks'
     GROUP BY fixture_id, team_id
 ),
 main_referee AS (
@@ -209,8 +211,10 @@ goals_against_team AS (
     FROM silver.fixture_events fe
     LEFT JOIN silver.fixture_participants fp_opp
         ON  fp_opp.fixture_id = fe.fixture_id
+        AND fp_opp._source   = fe._source
         AND fp_opp.team_id   != fe.team_id
-    WHERE fe.type_developer_name IN ('GOAL', 'OWNGOAL', 'PENALTY')
+    WHERE fe._source = 'sportmonks'
+      AND fe.type_developer_name IN ('GOAL', 'OWNGOAL', 'PENALTY')
       AND fe.team_id IS NOT NULL
       AND fe.minute  IS NOT NULL
 ),
@@ -218,7 +222,7 @@ goals_against_team AS (
 gk_sub_minute AS (
     SELECT fixture_id, player_id, MIN(minute) AS minute_on
     FROM silver.fixture_events
-    WHERE type_developer_name = 'SUBSTITUTION' AND player_id IS NOT NULL
+    WHERE _source = 'sportmonks' AND type_developer_name = 'SUBSTITUTION' AND player_id IS NOT NULL
     GROUP BY fixture_id, player_id
 ),
 coaches AS (

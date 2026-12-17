@@ -15,3 +15,7 @@ ATTACH IF NOT EXISTS 'md:{{ var.share_database | replace("'", "''") }}';
 
 CREATE SCHEMA IF NOT EXISTS "{{ var.share_database | replace('"', '""') }}".gold;
 {% endmacro %}
+
+{% macro warehouse_gold_table(table_name) -%}
+query_table('"' || replace(current_database(), '"', '""') || '".gold.{{ table_name }}')
+{%- endmacro %}

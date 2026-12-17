@@ -1,8 +1,6 @@
 /* @bruin
 name: silver.fixture_events
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.highlightly__match_details
 - bronze.sportmonks__fixtures
@@ -17,19 +15,21 @@ custom_checks:
     -- corruption - patch the seed within the 7-day re-pull window and the rows
     -- heal on the next overwrite; older stragglers need a (safe) full refresh.
     WITH ev AS (
-        SELECT unnest(json_transform(raw_json::VARCHAR, '{"events": ["JSON"]}').events) AS event
+        SELECT unnest(json_transform(raw_json::VARCHAR, '{"events": [{"type": "VARCHAR"}]}').events).type AS event_type
         FROM bronze.highlightly__match_details
         WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.events')) > 0
     )
-    SELECT (ev.event->>'type') AS unmapped_type, COUNT(*) AS n
+    SELECT ev.event_type AS unmapped_type, COUNT(*) AS n
     FROM ev
     LEFT JOIN silver.event_types_highlightly et
-        ON et.highlightly_type = (ev.event->>'type')
+        ON et.highlightly_type = ev.event_type
     WHERE et.highlightly_type IS NULL
     GROUP BY 1
   count: 0
   blocking: false
 @bruin */
+
+{{ stage_fixture_changes('fixture_events', 'highlightly__match_details') }}
 
 -- unique_key is a delete SCOPE, not a row identity: Highlightly events carry
 -- no ids, and every bronze row holds a fixture's complete event list, so
@@ -43,7 +43,7 @@ WITH src AS MATERIALIZED (
         _ingested_at,
         json_transform(raw_json::VARCHAR, '{"events": ["JSON"]}').events AS events
     FROM bronze.sportmonks__fixtures
-    WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.events')) > 0
+    WHERE id IN ({{ changed_fixture_ids('fixture_events', 'sportmonks') }})
 
 )
 
@@ -124,7 +124,7 @@ FROM (
             _ingested_at,
             json_transform(raw_json::VARCHAR, '{"events": ["JSON"]}').events AS events
         FROM bronze.highlightly__match_details
-        WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.events')) > 0
+        WHERE id IN ({{ changed_fixture_ids('fixture_events', 'highlightly') }})
 
     ) d,
     generate_series(1, len(d.events)) AS g(ord)
@@ -151,3 +151,5 @@ QUALIFY ROW_NUMBER() OVER (
     -- identical in every published field are treated as duplicates.
     ORDER BY h.ord
 ) = 1
+
+{{ replace_fixture_rows('fixture_events', true) }}

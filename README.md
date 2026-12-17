@@ -79,7 +79,19 @@ For a one-day `bruin run`, give `--end-date` as `YYYY-MM-DD 23:59:59`.
 `bruin backfill --partition daily` sets those bounds automatically.
 Use `--environment local` to write to the local DuckDB file.
 
-Silver and gold facts rebuild from the retained bronze history. Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq assets run after the gold models they read. They write private output tables in `enrichment/`, and the final gold facts use those outputs. Set `GROQ_API_KEY` to enable match discussions.
+The silver fixture detail tables compare each fixture's bronze ingestion timestamp
+with the rows already loaded. A normal run replaces the rows for affected fixtures,
+including fixtures whose events, stats or lineups were removed. Other silver
+models and the gold facts rebuild from the retained warehouse history.
+
+After changing a mapping seed, rebuild the dependent silver detail model to apply
+the mapping to historical fixtures. For example, after updating event mappings:
+
+```sh
+bruin run --no-validation --full-refresh pipeline/assets/warehouse/silver/fixture_events.sql
+```
+
+Gold dimensions that allocate surrogate keys merge into their existing tables so IDs remain stable, including on `--full-refresh`. On MotherDuck, the Poisson prediction and optional Groq assets run after the gold models they read. They write private output tables in `enrichment/`, and the final gold facts use those outputs. Set `GROQ_API_KEY` to enable match discussions.
 
 ## Run in GitHub Actions
 

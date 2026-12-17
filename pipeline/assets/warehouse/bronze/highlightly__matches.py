@@ -38,7 +38,8 @@ def get_match_list(league_id: int, season: int) -> list:
     is discarded and the season's existing bronze rows stay untouched, so an
     underfunded run never leaves a season half-listed.
     """
-    out, offset = [], 0
+    matches = {}
+    offset, total = 0, None
     while True:
         payload = api.get("/matches", {
             "leagueId": league_id,
@@ -47,13 +48,25 @@ def get_match_list(league_id: int, season: int) -> list:
             "offset": offset,
         })
         batch = api.response_rows(payload)
-        out.extend(batch)
-        total = (payload.get("pagination") or {}).get("totalCount") if isinstance(payload, dict) else None
-        offset += PAGE_LIMIT
-        if not batch or (total is not None and offset >= total) or len(batch) < PAGE_LIMIT:
+        if isinstance(payload, dict):
+            reported_total = (payload.get("pagination") or {}).get("totalCount")
+            if reported_total is not None:
+                total = int(reported_total)
+        for match in batch:
+            match_id = match["id"]
+            if match_id is None or match_id in matches:
+                raise ValueError(f"Invalid or repeated Highlightly match ID {match_id} for {league_id}/{season}")
+            matches[match_id] = match
+        offset += len(batch)
+        if total is not None:
+            if offset == total:
+                break
+            if not batch or offset > total:
+                raise ValueError(f"Expected {total} Highlightly matches for {league_id}/{season}, received {offset}")
+        elif len(batch) < PAGE_LIMIT:
             break
-    log.info("league %s season %s: %d matches listed", league_id, season, len(out))
-    return out
+    log.info("league %s season %s: %d matches listed", league_id, season, len(matches))
+    return list(matches.values())
 
 def _match_date(record: dict):
     raw = record.get("date")

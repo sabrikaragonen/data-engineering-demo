@@ -1,16 +1,17 @@
 /* @bruin
 name: silver.fixture_timeline
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 @bruin */
+
+{{ stage_fixture_changes('fixture_timeline') }}
 
 -- Timeline events: shots on target (569), shots off target (570), corners (126), offsides (1514) by minute.
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_timeline', 'sportmonks') }})
 
 )
 
@@ -29,3 +30,5 @@ SELECT
 FROM src AS f,
 unnest(json_transform(f.raw_json::VARCHAR, '{"timeline": ["JSON"]}').timeline) AS t(tl)
 WHERE json_array_length(json_extract(f.raw_json::VARCHAR, '$.timeline')) > 0
+
+{{ replace_fixture_rows('fixture_timeline') }}

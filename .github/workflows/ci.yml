@@ -29,3 +29,8 @@ jobs:
         run: |
           bruin run --no-validation --workers 1 --tag publish \
             --var '{"publish_share":true,"share_storage":"duckdb","share_database":"football_public"}' pipeline
+      - name: Verify incremental fixtures and Evidence queries
+        run: |
+          python3 -m venv "$RUNNER_TEMP/football-tests"
+          "$RUNNER_TEMP/football-tests/bin/python" -m pip install duckdb==1.5.1
+          "$RUNNER_TEMP/football-tests/bin/python" tests/pipeline_contracts.py

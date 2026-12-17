@@ -12,6 +12,7 @@ depends:
 @bruin """
 
 import argparse
+import json
 import logging
 import os
 import time
@@ -22,7 +23,7 @@ from groq import Groq
 from dotenv import load_dotenv
 
 from pipeline.helpers.table_migration import create_with_history
-from pipeline.helpers.warehouse_connection import current_database, ingestion_connection
+from pipeline.helpers.warehouse_connection import current_database, ingestion_connection, transaction
 
 load_dotenv()
 
@@ -42,7 +43,7 @@ GROQ_MODEL = "openai/gpt-oss-120b"
 # holds multiple leagues, and d.season / round numbers collide across leagues —
 # every match-selection query below must stay pinned to this league.
 LEAGUE_FILTER = (
-    "f.league_sk = (SELECT league_sk FROM {db}.gold.dim_league WHERE league_id = 271)"
+    "f.league_sk = (SELECT league_sk FROM {db}.gold.dim_league WHERE league_id = 271 AND _source = 'sportmonks')"
 )
 
 CREATE_SQL = """
@@ -79,7 +80,7 @@ JOIN {db}.gold.dim_match     m  ON m.match_sk      = pa.match_sk
 JOIN {db}.gold.dim_player    p  ON p.player_sk     = pa.player_sk
 JOIN {db}.gold.dim_team      t  ON t.team_sk       = pa.team_sk
 JOIN {db}.gold.dim_team_side ts ON ts.team_side_sk = pa.team_side_sk
-WHERE m.match_id = ?
+WHERE m.match_id = ? AND m._source = 'sportmonks'
   AND pa.minutes_played > 0
 ORDER BY ts.team_side, pa.goals_scored DESC NULLS LAST, pa.rating DESC NULLS LAST
 """
@@ -332,6 +333,30 @@ def call_groq(client: Groq, match_context: str, personas: list[dict]) -> str:
     return response.choices[0].message.content.strip()
 
 
+def parse_discussion(raw: str) -> list[dict]:
+    if not isinstance(raw, str):
+        raise ValueError("Discussion response is missing")
+    cleaned = raw.strip()
+    if cleaned.startswith("```") and cleaned.endswith("```"):
+        cleaned = cleaned[3:-3].removeprefix("json").strip()
+    posts = json.loads(cleaned)
+    if not isinstance(posts, list) or not posts:
+        raise ValueError("Expected a non-empty JSON array of persona posts")
+    names = set()
+    for post in posts:
+        if (
+            not isinstance(post, dict)
+            or not isinstance(post.get("persona"), str)
+            or not post["persona"].strip()
+            or post["persona"] in names
+            or not isinstance(post.get("message"), str)
+            or not post["message"].strip()
+        ):
+            raise ValueError("Expected one non-empty message per persona")
+        names.add(post["persona"])
+    return posts
+
+
 def process_round(
     con, client, personas: list[dict], db: str,
     season: str, round_number: int, force: bool, now,
@@ -346,25 +371,30 @@ def process_round(
         log.warning(f"No completed matches found for season={season} round={round_number}")
         return
 
-    if force:
-        con.execute(
-            f"DELETE FROM {db}.enrichment.match_discussion_responses WHERE season = ? AND round_number = ?",
+    already_done = set()
+    if not force:
+        responses = con.execute(
+            f"""
+            SELECT match_id, raw_response FROM {db}.enrichment.match_discussion_responses
+            WHERE season = ? AND round_number = ?
+            QUALIFY row_number() OVER (PARTITION BY match_id ORDER BY generated_at DESC) = 1
+            """,
             [season, round_number],
-        )
-        already_done = set()
-    else:
-        already_done = {
-            r[0] for r in con.execute(
-                f"SELECT match_id FROM {db}.enrichment.match_discussion_responses WHERE season = ? AND round_number = ?",
-                [season, round_number],
-            ).fetchall()
-        }
+        ).fetchall()
+        for match_id, raw in responses:
+            try:
+                parse_discussion(raw)
+            except ValueError:
+                continue
+            already_done.add(match_id)
 
-    pending = [dict(zip(cols, r)) for r in rows if dict(zip(cols, r))["match_id"] not in already_done]
+    matches = [dict(zip(cols, row)) for row in rows]
+    pending = [match for match in matches if match["match_id"] not in already_done]
     skipped = len(rows) - len(pending)
     log.info(f"  Round {round_number}: {len(pending)} to generate, {skipped} skipped")
 
     to_insert = []
+    expected_personas = {persona["name"] for persona in personas}
     player_cols = None
 
     for row in pending:
@@ -377,23 +407,33 @@ def process_round(
         context = build_match_context(row, build_player_context(players))
 
         try:
-            raw = call_groq(client, context, personas)
-            to_insert.append((row["match_id"], season, round_number, row["match_name"], raw, now))
+            posts = parse_discussion(call_groq(client, context, personas))
+            if {post["persona"] for post in posts} != expected_personas:
+                raise ValueError("Discussion response does not cover every configured persona")
+            to_insert.append((row["match_id"], season, round_number, row["match_name"], json.dumps(posts), now))
         except Exception as exc:
             log.error(f"    Failed for {row['match_name']}: {exc}")
 
         time.sleep(2)  # stay within free-tier rate limits
 
     if to_insert:
-        con.executemany(
-            f"""
-            INSERT INTO {db}.enrichment.match_discussion_responses
-                (match_id, season, round_number, match_name, raw_response, generated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            to_insert,
-        )
-        log.info(f"  Inserted {len(to_insert)} response rows")
+        with transaction(con):
+            con.executemany(
+                f"""
+                DELETE FROM {db}.enrichment.match_discussion_responses
+                WHERE match_id = ? AND season = ? AND round_number = ?
+                """,
+                [row[:3] for row in to_insert],
+            )
+            con.executemany(
+                f"""
+                INSERT INTO {db}.enrichment.match_discussion_responses
+                    (match_id, season, round_number, match_name, raw_response, generated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                to_insert,
+            )
+        log.info(f"  Wrote {len(to_insert)} response rows")
 
 
 def ensure_output(con, db):
@@ -442,13 +482,6 @@ def generate_discussions(con, db, season, round_number=None, all_rounds=False, f
     now = datetime.now(timezone.utc).replace(tzinfo=None)
 
     if all_rounds:
-        if force:
-            con.execute(
-                f"DELETE FROM {db}.enrichment.match_discussion_responses WHERE season = ?",
-                [season],
-            )
-            log.info(f"--force: deleted all response rows for season {season}")
-
         rounds = [
             r[0] for r in con.execute(
                 ALL_ROUNDS_SQL.format(db=db, league_filter=LEAGUE_FILTER.format(db=db)),
@@ -460,7 +493,7 @@ def generate_discussions(con, db, season, round_number=None, all_rounds=False, f
             return
         log.info(f"Processing {len(rounds)} rounds for season {season}")
         for round_number in rounds:
-            process_round(con, client, personas, db, season, round_number, False, now)
+            process_round(con, client, personas, db, season, round_number, force, now)
 
     else:
         if round_number is None:

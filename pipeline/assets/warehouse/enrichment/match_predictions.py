@@ -156,6 +156,10 @@ def fit_league_model(matches: list[dict]) -> dict:
     mu_home = total_home / n
     mu_away = total_away / n
     mu = (mu_home + mu_away) / 2
+    if mu == 0:
+        # A new league may have only goalless results. Strengths are undefined
+        # at a zero baseline, so use neutral teams and the existing goal floor.
+        return {"mu_home": mu_home, "mu_away": mu_away, "strengths": {}}
 
     scored: dict[int, float] = {}
     conceded: dict[int, float] = {}
@@ -326,8 +330,10 @@ def main() -> None:
 
     token = os.environ["MOTHERDUCK_TOKEN"]
     with duckdb.connect(f"md:{args.db}", config={"motherduck_token": token}) as con:
-        ensure_output(con, args.db)
-        run(con, args.db, args.dry_run)
+        db = current_database(con)
+        if not args.dry_run:
+            ensure_output(con, db)
+        run(con, db, args.dry_run)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,6 @@
 /* @bruin
 name: silver.fixture_statistics
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.highlightly__match_details
 - bronze.sportmonks__fixtures
@@ -18,7 +16,7 @@ custom_checks:
     -- names are expected - patch the seed within the 7-day re-pull window and the
     -- rows heal on the next overwrite; older stragglers need a (safe) full refresh.
     WITH stats AS (
-        SELECT unnest(json_transform(raw_json::VARCHAR, '{"statistics": [{"team": "JSON", "statistics": [{"value": "DOUBLE", "displayName": "VARCHAR"}]}]}').statistics) AS team_stats
+        SELECT unnest(json_transform(raw_json::VARCHAR, '{"statistics": [{"statistics": [{"displayName": "VARCHAR"}]}]}').statistics) AS team_stats
         FROM bronze.highlightly__match_details
         WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.statistics')) > 0
     )
@@ -31,6 +29,8 @@ custom_checks:
   count: 0
   blocking: false
 @bruin */
+
+{{ stage_fixture_changes('fixture_statistics', 'highlightly__match_details') }}
 
 -- unique_key is a delete SCOPE, not a row identity: Highlightly stat rows
 -- have no ids, and every bronze row carries a fixture's complete stat set,
@@ -46,7 +46,7 @@ WITH src AS MATERIALIZED (
         _ingested_at,
         json_transform(raw_json::VARCHAR, '{"statistics": ["JSON"]}').statistics AS statistics
     FROM bronze.sportmonks__fixtures
-    WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.statistics')) > 0
+    WHERE id IN ({{ changed_fixture_ids('fixture_statistics', 'sportmonks') }})
 
 )
 
@@ -101,7 +101,7 @@ FROM (
             json_extract_string(raw_json, '$.homeTeam.id')                          AS home_team_id,
             json_transform(raw_json::VARCHAR, '{"statistics": ["JSON"]}').statistics AS statistics
         FROM bronze.highlightly__match_details
-        WHERE json_array_length(json_extract(raw_json::VARCHAR, '$.statistics')) > 0
+        WHERE id IN ({{ changed_fixture_ids('fixture_statistics', 'highlightly') }})
 
     ) d,
     unnest(d.statistics) AS ts(team_stats),
@@ -109,3 +109,5 @@ FROM (
 ) hs
 LEFT JOIN silver.stat_measure_codes_highlightly hm
     ON hm.display_name = hs.display_name
+
+{{ replace_fixture_rows('fixture_statistics', true) }}

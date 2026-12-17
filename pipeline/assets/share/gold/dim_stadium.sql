@@ -9,7 +9,7 @@ depends:
 {% if var.publish_share %}
 {{ attach_dashboard_share() }}
 CREATE OR REPLACE TABLE "{{ var.share_database | replace('"', '""') }}".gold.dim_stadium AS
-SELECT * FROM query_table(current_database() || '.gold.dim_stadium')
+SELECT * FROM {{ warehouse_gold_table("dim_stadium") }}
 {% else %}
 SELECT 1;
 {% endif %}

@@ -1,11 +1,11 @@
 /* @bruin
 name: silver.fixture_weather
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 @bruin */
+
+{{ stage_fixture_changes('fixture_weather') }}
 
 SELECT
     id                                                                AS fixture_id,
@@ -23,4 +23,7 @@ SELECT
     raw_json->'weatherreport'->>'metric'                             AS metric,
     _ingested_at
 FROM bronze.sportmonks__fixtures
-WHERE json_extract(raw_json::VARCHAR, '$.weatherreport') IS NOT NULL
+WHERE id IN ({{ changed_fixture_ids('fixture_weather', 'sportmonks') }})
+  AND json_extract(raw_json::VARCHAR, '$.weatherreport') IS NOT NULL
+
+{{ replace_fixture_rows('fixture_weather') }}

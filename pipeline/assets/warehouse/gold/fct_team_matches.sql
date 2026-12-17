@@ -218,12 +218,16 @@ custom_checks:
   query: SELECT 1 FROM gold.fct_team_matches GROUP BY match_sk, team_side_sk HAVING count(*) > 1
 - name: assert_completed_matches_have_fact_rows
   query: |-
-    -- Every match in dim_match with a known result must have rows in fct_team_matches.
-    -- A missing match means a broken incremental load silently dropped finished data.
+    -- Completed fixtures still present in silver must have fact rows.
+    -- dim_match retains surrogate keys even after a provider removes a fixture.
     SELECT dm.match_sk, dm.match_name
     FROM gold.dim_match dm
     WHERE dm.match_sk > 0
-      AND dm.match_status IN ('Full Time', 'After Extra Time', 'After Penalties')
+      AND dm.match_status IN ('Full Time', 'After Extra Time', 'After Penalties',
+                              'Finished', 'Finished after extra time', 'Finished after penalties')
+      AND EXISTS (
+          SELECT 1 FROM silver.fixtures f WHERE f.id = dm.match_id AND f._source = dm._source
+      )
       AND dm.match_sk NOT IN (SELECT DISTINCT match_sk FROM gold.fct_team_matches WHERE match_sk > 0)
   count: 0
 - name: assert_fct_team_matches_fk_integrity
@@ -449,7 +453,7 @@ formations AS (
     FROM silver.fixture_formations
 ),
 participants AS (
-    SELECT fixture_id, team_id, location
+    SELECT fixture_id, team_id, location, _source
     FROM silver.fixture_participants
 ),
 match_teams AS (
@@ -457,20 +461,23 @@ match_teams AS (
         p.fixture_id,
         p.team_id,
         p.location,
+        p._source,
         opp.team_id AS opponent_team_id
     FROM participants p
     JOIN participants opp
         ON opp.fixture_id = p.fixture_id
+       AND opp._source    = p._source
        AND opp.location  != p.location
 ),
 scores AS (
     SELECT
         fixture_id,
         team_id,
+        _source,
         MAX(CASE WHEN description = 'CURRENT'  THEN goals END) AS goals_scored,
         MAX(CASE WHEN description = '1ST_HALF' THEN goals END) AS goals_ht_scored
     FROM silver.fixture_scores
-    GROUP BY fixture_id, team_id
+    GROUP BY fixture_id, team_id, _source
 ),
 score_corrections AS (
     SELECT fixture_id, team_id, goals_scored_corrected
@@ -542,6 +549,7 @@ stats AS (
     SELECT
         fixture_id,
         team_id,
+        _source,
         -- measure_code, not Sportmonks type_id: it is the one measure
         -- vocabulary both providers speak (seeded per source in silver).
         -- Highlightly stat rows carry no type_id at all, so a type_id
@@ -600,7 +608,7 @@ stats AS (
         MAX(CASE WHEN measure_code = 'goal_kicks'             THEN value::INTEGER      END) AS goal_kicks,
         MAX(CASE WHEN measure_code = 'throw_ins'              THEN value::INTEGER      END) AS throw_ins
     FROM silver.fixture_statistics
-    GROUP BY fixture_id, team_id
+    GROUP BY fixture_id, team_id, _source
 ),
 main_referee AS (
     -- type_id 6 is the Sportmonks code for the match referee. Highlightly
@@ -699,12 +707,12 @@ src AS (
         CASE WHEN f.is_finished THEN st.goal_kicks              END AS goal_kicks,
         CASE WHEN f.is_finished THEN st.throw_ins               END AS throw_ins
     FROM all_fixtures f
-    JOIN  match_teams       mt   ON mt.fixture_id  = f.fixture_id
-    LEFT JOIN scores              sc   ON sc.fixture_id  = f.fixture_id AND sc.team_id  = mt.team_id
-    LEFT JOIN scores              osc  ON osc.fixture_id = f.fixture_id AND osc.team_id = mt.opponent_team_id
-    LEFT JOIN score_corrections   scf  ON scf.fixture_id = f.fixture_id AND scf.team_id = mt.team_id
-    LEFT JOIN score_corrections   oscf ON oscf.fixture_id = f.fixture_id AND oscf.team_id = mt.opponent_team_id
-    LEFT JOIN stats         st   ON st.fixture_id  = f.fixture_id AND st.team_id  = mt.team_id
+    JOIN  match_teams       mt   ON mt.fixture_id  = f.fixture_id AND mt._source = f._source
+    LEFT JOIN scores              sc   ON sc.fixture_id = f.fixture_id AND sc._source = f._source AND sc.team_id = mt.team_id
+    LEFT JOIN scores              osc  ON osc.fixture_id = f.fixture_id AND osc._source = f._source AND osc.team_id = mt.opponent_team_id
+    LEFT JOIN score_corrections   scf  ON scf.fixture_id = f.fixture_id AND f._source = 'sportmonks' AND scf.team_id = mt.team_id
+    LEFT JOIN score_corrections   oscf ON oscf.fixture_id = f.fixture_id AND f._source = 'sportmonks' AND oscf.team_id = mt.opponent_team_id
+    LEFT JOIN stats         st   ON st.fixture_id = f.fixture_id AND st._source = f._source AND st.team_id = mt.team_id
     LEFT JOIN shootout_scores   ss   ON ss.fixture_id  = f.fixture_id AND ss.team_id  = mt.team_id          AND ss._source  = f._source
     LEFT JOIN shootout_scores   oss  ON oss.fixture_id = f.fixture_id AND oss.team_id = mt.opponent_team_id AND oss._source = f._source
     LEFT JOIN first_half_goals  fhg  ON fhg.fixture_id = f.fixture_id AND fhg.team_id = mt.team_id          AND fhg._source = f._source
@@ -713,8 +721,8 @@ src AS (
     LEFT JOIN extra_time_goals  etg  ON etg.fixture_id = f.fixture_id AND etg.team_id = mt.team_id          AND etg._source = f._source
     LEFT JOIN extra_time_goals  oetg ON oetg.fixture_id = f.fixture_id AND oetg.team_id = mt.opponent_team_id AND oetg._source = f._source
     LEFT JOIN main_referee  mr   ON mr.fixture_id  = f.fixture_id AND mr._source = f._source
-    LEFT JOIN coaches       co   ON co.fixture_id  = f.fixture_id AND co.team_id = mt.team_id
-    LEFT JOIN formations    fo   ON fo.fixture_id  = f.fixture_id AND fo.team_id = mt.team_id
+    LEFT JOIN coaches       co   ON co.fixture_id = f.fixture_id AND f._source = 'sportmonks' AND co.team_id = mt.team_id
+    LEFT JOIN formations    fo   ON fo.fixture_id = f.fixture_id AND f._source = 'sportmonks' AND fo.team_id = mt.team_id
 )
 SELECT
     COALESCE(dd.date_sk,           -1) AS date_sk,

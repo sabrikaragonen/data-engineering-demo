@@ -10,12 +10,14 @@ depends:
 custom_checks:
 - name: assert_fixture_participants_two_per_match
   query: |-
-    -- Every fixture must have exactly 2 participants: one home, one away.
+    -- Each provider fixture with participants must have one home and one away.
     -- Fewer means a team went missing from the API response.
-    SELECT fixture_id, count(*) AS participant_count
+    SELECT fixture_id, _source, count(*) AS participant_count
     FROM silver.fixture_participants
-    GROUP BY fixture_id
+    GROUP BY fixture_id, _source
     HAVING count(*) != 2
+        OR count(*) FILTER (WHERE location = 'home') != 1
+        OR count(*) FILTER (WHERE location = 'away') != 1
   count: 0
 @bruin */
 

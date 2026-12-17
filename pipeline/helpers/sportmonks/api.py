@@ -116,19 +116,17 @@ def get_paginated(path: str, params: dict = None, base: str = API_BASE) -> list:
     params = {**(params or {}), "per_page": PER_PAGE, "page": 1}
     results = []
     while True:
-        try:
-            data = get(path, params, base)
-        except requests.HTTPError as exc:
-            # Sportmonks returns 400 when paging past the last page, and
-            # 404 for endpoints that have no data for a given ID.
-            if exc.response is not None and exc.response.status_code in (400, 404):
-                break
-            raise
-        batch = data.get("data", [])
+        data = get(path, params, base)
+        batch = data.get("data")
         if isinstance(batch, dict):
             batch = [batch]
+        if not isinstance(batch, list):
+            raise ValueError(f"Missing Sportmonks data on {path}, page {params['page']}")
+        has_more = (data.get("pagination") or {}).get("has_more")
+        if has_more and not batch:
+            raise ValueError(f"Empty Sportmonks page before the end of {path}")
         results.extend(batch)
-        if not data.get("pagination", {}).get("has_more"):
+        if not has_more:
             break
         params["page"] += 1
     log.debug("%s → %d records", path, len(results))

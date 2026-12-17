@@ -1,8 +1,6 @@
 /* @bruin
 name: silver.fixture_coaches
 type: duckdb.sql
-materialization:
-  type: table
 depends:
 - bronze.sportmonks__fixtures
 custom_checks:
@@ -18,6 +16,8 @@ custom_checks:
   count: 0
 @bruin */
 
+{{ stage_fixture_changes('fixture_coaches') }}
+
 -- Match-day coach per team per fixture. The key is the grain, not the coach:
 -- when a club changes coach the replacement arrives under a new coach_id, so
 -- keying on it would leave the outgoing coach behind and fan out every gold
@@ -25,6 +25,7 @@ custom_checks:
 WITH src AS MATERIALIZED (
     SELECT *
     FROM bronze.sportmonks__fixtures
+    WHERE id IN ({{ changed_fixture_ids('fixture_coaches', 'sportmonks') }})
 
 )
 
@@ -43,3 +44,5 @@ SELECT
 FROM src AS f,
 unnest(json_transform(f.raw_json::VARCHAR, '{"coaches": ["JSON"]}').coaches) AS t(c)
 WHERE json_array_length(json_extract(f.raw_json::VARCHAR, '$.coaches')) > 0
+
+{{ replace_fixture_rows('fixture_coaches') }}

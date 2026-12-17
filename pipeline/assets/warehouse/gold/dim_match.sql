@@ -28,7 +28,7 @@ custom_checks:
   query: SELECT 1 FROM gold.dim_match WHERE (match_sk > 0) AND match_id IS NULL
 - name: match_id_unique
   count: 0
-  query: SELECT 1 FROM gold.dim_match WHERE (match_sk > 0) AND match_id IS NOT NULL GROUP BY match_id HAVING count(*) > 1
+  query: SELECT 1 FROM gold.dim_match WHERE (match_sk > 0) AND match_id IS NOT NULL GROUP BY match_id, _source HAVING count(*) > 1
 - name: match_name_not_null
   count: 0
   query: SELECT 1 FROM gold.dim_match WHERE (match_sk > 0) AND match_name IS NULL
@@ -57,16 +57,18 @@ CREATE TEMP TABLE next_dim_match AS
 WITH regular_season_max AS (
     SELECT
         f.season_id,
+        f._source,
         MAX(TRY_CAST(f.round_name AS INTEGER)) AS max_round
     FROM silver.fixtures f
     JOIN silver.stages sg ON sg.id = f.stage_id
     WHERE sg.name = 'Regular Season'
       AND TRY_CAST(f.round_name AS INTEGER) IS NOT NULL
-    GROUP BY f.season_id
+    GROUP BY f.season_id, f._source
 ),
 participants_pivot AS (
     SELECT
         fixture_id,
+        _source,
         MAX(CASE WHEN location = 'home' THEN team_id        END) AS home_team_id,
         MAX(CASE WHEN location = 'home' THEN team_name       END) AS home_team_name,
         MAX(CASE WHEN location = 'home' THEN team_short_code END) AS home_team_code,
@@ -74,7 +76,7 @@ participants_pivot AS (
         MAX(CASE WHEN location = 'away' THEN team_name       END) AS away_team_name,
         MAX(CASE WHEN location = 'away' THEN team_short_code END) AS away_team_code
     FROM silver.fixture_participants
-    GROUP BY fixture_id
+    GROUP BY fixture_id, _source
 ),
 name_map AS (
     SELECT team_id, display_name, team_short_name AS short_name
@@ -83,10 +85,11 @@ name_map AS (
 scores_pivot AS (
     SELECT
         fixture_id,
+        _source,
         MAX(CASE WHEN description = 'CURRENT' AND side = 'home' THEN goals END) AS goals_home,
         MAX(CASE WHEN description = 'CURRENT' AND side = 'away' THEN goals END) AS goals_away
     FROM silver.fixture_scores
-    GROUP BY fixture_id
+    GROUP BY fixture_id, _source
 ),
 src AS (
     SELECT
@@ -141,9 +144,9 @@ src AS (
     -- LEFT, not INNER: Highlightly has no stage entity, so an inner join would
     -- drop its fixtures before the scope macro ever judged them.
     LEFT JOIN silver.stages      sg  ON sg.id          = f.stage_id
-    LEFT JOIN regular_season_max       rsm ON rsm.season_id  = f.season_id
-    LEFT JOIN participants_pivot       pp  ON pp.fixture_id  = f.id
-    LEFT JOIN scores_pivot             sp  ON sp.fixture_id  = f.id
+    LEFT JOIN regular_season_max       rsm ON rsm.season_id = f.season_id AND rsm._source = f._source
+    LEFT JOIN participants_pivot       pp  ON pp.fixture_id = f.id AND pp._source = f._source
+    LEFT JOIN scores_pivot             sp  ON sp.fixture_id = f.id AND sp._source = f._source
     LEFT JOIN name_map                 nm_h ON nm_h.team_id = pp.home_team_id
     LEFT JOIN name_map                 nm_a ON nm_a.team_id = pp.away_team_id
     -- League matches only; what counts varies by league (see the macro)

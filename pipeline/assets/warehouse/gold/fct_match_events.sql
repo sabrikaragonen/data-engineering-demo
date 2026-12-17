@@ -111,7 +111,7 @@ custom_checks:
     WITH corrected_matches AS (
         SELECT DISTINCT dm.match_sk
         FROM silver.fixture_score_corrections c
-        JOIN gold.dim_match dm ON dm.match_id = c.fixture_id
+        JOIN gold.dim_match dm ON dm.match_id = c.fixture_id AND dm._source = 'sportmonks'
     ),
     event_scores AS (
         SELECT
@@ -178,7 +178,7 @@ WITH finished_fixtures AS (
       AND silver.is_league_match(f.league_id, sg.type_developer_name)
 ),
 participants AS (
-    SELECT fixture_id, team_id, location
+    SELECT fixture_id, team_id, location, _source
     FROM silver.fixture_participants
 ),
 main_referee AS (
@@ -200,6 +200,7 @@ events AS (
     SELECT
         fe.id AS event_id,
         fe.fixture_id,
+        fe._source,
         fe.period_id,
         fe.team_id,
         fe.player_id,
@@ -275,10 +276,10 @@ enriched AS (
             THEN TRY_CAST(SPLIT_PART(e.result, '-', 2) AS INTEGER)
         END AS result_away_score
     FROM events e
-    INNER JOIN finished_fixtures ff ON ff.fixture_id = e.fixture_id
+    INNER JOIN finished_fixtures ff ON ff.fixture_id = e.fixture_id AND ff._source = e._source
     LEFT JOIN periods       pd  ON pd.id          = e.period_id
-    LEFT JOIN participants  pt  ON pt.fixture_id  = e.fixture_id AND pt.team_id  = e.team_id
-    LEFT JOIN participants  opp ON opp.fixture_id = e.fixture_id AND opp.location != pt.location
+    LEFT JOIN participants  pt  ON pt.fixture_id = e.fixture_id AND pt._source = e._source AND pt.team_id = e.team_id
+    LEFT JOIN participants  opp ON opp.fixture_id = e.fixture_id AND opp._source = e._source AND opp.location != pt.location
 ),
 src AS (
     SELECT
@@ -381,12 +382,12 @@ sequenced AS (
         -- per-fixture sort_order (its id is always NULL), so together they
         -- give a total order for both.
         ROW_NUMBER() OVER (
-            PARTITION BY fixture_id, event_group
+            PARTITION BY fixture_id, _source, event_group
             ORDER BY period_sort, minute, extra_minute, sort_order, event_id
         ) AS event_group_sequence
     FROM resolved
     WINDOW score_window AS (
-        PARTITION BY fixture_id
+        PARTITION BY fixture_id, _source
         ORDER BY period_sort, minute, extra_minute,
                  CASE WHEN is_scoring THEN 0 ELSE 1 END, sort_order, event_id
         ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
